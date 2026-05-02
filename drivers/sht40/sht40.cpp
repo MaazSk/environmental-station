@@ -76,7 +76,7 @@ int SHT40::read( float& temp, float& hum )
         LOG_ERR( "I2C device is null" );
         return -1;
     }
-    err = i2c_write( i2c_dev, &SHT4X_CMD_MEASURE_T_H_HIGH_PRECISION, 1, SHT4X_ADDR );
+    err = i2c_write( i2c_dev, &SHT4X_CMD_MEASURE_T_H_HIGH_PRECISION, sizeof(SHT4X_CMD_MEASURE_T_H_HIGH_PRECISION), SHT4X_ADDR );
     if( err != 0 )
     {
         LOG_ERR( "I2c write failed with %d", err );

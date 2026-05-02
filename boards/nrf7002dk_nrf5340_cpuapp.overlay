@@ -14,5 +14,10 @@
     status="okay";
     reg=<0x40>;
    };
+   bmp280:bmp280@76{
+    status = "okay";
+    compatible="bosch,bme280";
+    reg = <0x76>;
+   };
  };
 

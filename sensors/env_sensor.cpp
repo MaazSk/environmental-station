@@ -30,7 +30,7 @@
 LOG_MODULE_REGISTER(env_sensor, LOG_LEVEL_INF);
 
 EnvSensor::EnvSensor( const struct device* i2c_dev )
-        : sht40( i2c_dev )
+        : sht40( i2c_dev ), m_bme280(i2c_dev)
 {
     if( sht40.init() != 0 )
     {
@@ -41,16 +41,28 @@ EnvSensor::EnvSensor( const struct device* i2c_dev )
 int EnvSensor::read( env_data_t& data )
 {
     float temp, hum;
+    float pressure;
 
     int ret = sht40.read( temp, hum );
     if( ret != 0 )
     {
+        LOG_ERR("Unable to get SHT4X values err: %d",ret);
         return ret;
     }
+    ret = m_bme280.pressure(pressure);
+    if( ret != 0 )
+    {
+        LOG_ERR("Unable to get BME280 values err: %d",ret);
+        return ret;
+    }
+    float t = 0;
+    m_bme280.temperature(t);
+
 
     // Fill model
     data.temperature = temp;
     data.humidity = hum;
+    data.pressure = pressure;
 
     return 0;
 }

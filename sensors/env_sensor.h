@@ -26,6 +26,8 @@
 
 #include "../interfaces/ienv_sensor.h"
 #include "../drivers/sht40/sht40.h"
+#include "../drivers/bme280/bme280.h"
+
 #include <zephyr/device.h>
 
 class EnvSensor final: public IEnvSensor{
@@ -36,5 +38,6 @@ public:
 
 private:
     SHT40 sht40;
+    BME280 m_bme280;
 };
 
