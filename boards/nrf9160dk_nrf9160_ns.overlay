@@ -1,0 +1,17 @@
+/{
+
+    aliases {
+        env-i2c=&i2c2;
+    };
+};
+
+ &i2c2{
+    status="okay";
+   sht40:sht40@44{
+    compatible="sensirion,sht4x";
+    repeatability=<0>;
+    status="okay";
+    reg=<0x44>;
+   };
+ };
+
