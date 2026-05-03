@@ -32,7 +32,7 @@ class WeatherStation final
   public:
     WeatherStation();
     ~WeatherStation() = default;
-    void init();
+    int init();
     void run();
 
   private:

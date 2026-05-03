@@ -26,15 +26,18 @@
 
 #include "../interfaces/ienv_sensor.h"
 #include "../drivers/sht40/sht40.h"
+#include "../drivers/bmp280/bmp280.h"
+
 #include <zephyr/device.h>
 
 class EnvSensor final: public IEnvSensor{
 public:
     EnvSensor(const struct device* i2c_dev);
 
+    int init();
     int read(env_data_t& data) override;
 
 private:
     SHT40 sht40;
+    BMP280 m_bmp280;
 };
-

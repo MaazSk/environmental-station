@@ -27,7 +27,8 @@
 struct env_data_t {
     float temperature = 0;
     float humidity = 0;
-    float pressure = 0;   // later
+    float pressure = 0;
+    float seaLevelPressure = 0;
     float voc_index = 0;  // later
     float pm2_5 = 0;      // later
 };

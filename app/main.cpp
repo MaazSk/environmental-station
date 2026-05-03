@@ -27,7 +27,10 @@
 int main(void)
 {
 	WeatherStation ws;
-	ws.init();
+	if( ws.init() != 0 )
+	{
+		return -1;
+	}
 	ws.run();
 	return 0;
 }

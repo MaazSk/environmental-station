@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+
+menu "Weather Station"
+
+config BMP280_ALTITUDE
+    int "Default altitude in meters"
+    default 560
+    help
+      Altitude of device location above sea level (meters)
+    
+
+config WEATHER_STATION_LOG_LEVEL
+    int "Weather station app Log Level"
+    default 3
+    help
+      Max Log level for weather station application
+
+config CHECK_I2C_ADDRESS
+    int "Enables Helper function to read all I2C device address available"
+    default 0
+    help
+      Set to "1" if you want to know your device address
+
+
+endmenu
+source "Kconfig.zephyr"

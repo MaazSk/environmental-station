@@ -2,3 +2,4 @@
 .clang-tidy
 license.sh
 .vscode/
+build/
