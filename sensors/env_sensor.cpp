@@ -55,36 +55,21 @@ int EnvSensor::init()
 
 int EnvSensor::read( env_data_t& data )
 {
-    float temp, hum;
-    float pressure;
 
-    int ret = sht40.read( temp, hum );
+    int ret = sht40.read( data.temperature, data.humidity );
     if( ret != 0 )
     {
         LOG_ERR( "Unable to get SHT4X values err: %d", ret );
         return ret;
     }
-    float t = 0;
-    ret = m_bmp280.temperature( t );
-    if( ret != 0 )
-    {
-        LOG_ERR( "Unable to get BMP280 temperature err: %d", ret );
-        return ret;
-    }
 
-    ret = m_bmp280.pressure( pressure );
+    ret = m_bmp280.pressure( data.pressure );
     if( ret != 0 )
     {
         LOG_ERR( "Unable to get BMP280 values err: %d", ret );
         return ret;
     }
-    data.seaLevelPressure = m_bmp280.seaLevelPressure( pressure );
-    LOG_INF( "Sea Level pressure is: %f", data.seaLevelPressure );
-
-    // Fill model
-    data.temperature = temp;
-    data.humidity = hum;
-    data.pressure = pressure;
+    data.seaLevelPressure = m_bmp280.seaLevelPressure( data.pressure );
 
     return 0;
 }

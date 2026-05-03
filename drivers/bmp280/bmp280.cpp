@@ -25,8 +25,8 @@
 #include "bmp280.h"
 
 #include <errno.h>
-#include <zephyr/kernel.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <cmath>
 
@@ -227,13 +227,19 @@ int BMP280::id()
         return err;
     }
 
-    LOG_INF( "Chip id is: 0x%x", chipId );
+    LOG_DBG( "Chip id is: 0x%x", chipId );
     return chipId;
 }
 
 int BMP280::pressure( float& pressure )
 {
-    int err;
+    float temperature = 0.0f;
+    int err = this->temperature( temperature );
+    if( err != 0 )
+    {
+        LOG_ERR( "Unable to update t_fine before pressure read, err: %d", err );
+        return err;
+    }
     uint8_t reg = bmp280::reg::PRESS_MSB;
     uint8_t data[3];
 
@@ -278,7 +284,7 @@ int BMP280::pressure( float& pressure )
         ( ( (int64_t)m_digP7 ) << bmp280::comp::press::SHIFT_4 );
 
     pressure = (float)p / bmp280::comp::press::DIVISOR;
-    LOG_INF( "Pressure is: %f", pressure );
+    LOG_DBG( "Pressure is: %f", pressure );
 
     return 0;
 }

@@ -1,26 +1,26 @@
 /*
-* MIT License
-* 
-* Copyright (c) 2026 Maaz Sk
-* 
-* Permission is hereby granted, free of charge, to any person obtaining a copy
-* of this software and associated documentation files (the "Software"), to deal
-* in the Software without restriction, including without limitation the rights
-* to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-* copies of the Software, and to permit persons to whom the Software is
-* furnished to do so, subject to the following conditions:
-* 
-* The above copyright notice and this permission notice shall be included in all
-* copies or substantial portions of the Software.
-* 
-* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-* IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-* FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-* AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-* LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-* OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-* SOFTWARE.
-*/
+ * MIT License
+ *
+ * Copyright (c) 2026 Maaz Sk
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
 
 #include "../models/env_data.h"
 #include "weather_station.h"
@@ -47,7 +47,7 @@ int WeatherStation::init()
         LOG_ERR( "I2C device not ready" );
         return -ENODEV;
     }
-
+    #if (CONFIG_CHECK_I2C_ADDRESS == 1)
     for( uint8_t addr = 0; addr < 128; addr++ )
     {
         if( i2c_write( wsI2cDevice, NULL, 0, addr ) == 0 )
@@ -55,6 +55,7 @@ int WeatherStation::init()
             LOG_INF( "Found device at 0x%02X", addr );
         }
     }
+    #endif
     LOG_DBG( "Device is ready to use" );
     return m_envSensor.init();
 }
@@ -64,8 +65,17 @@ void WeatherStation::run()
     env_data_t env_data{};
     while( 1 )
     {
-        m_envSensor.read( env_data );
-        LOG_INF( "Temp = %f and Humidity = %f", env_data.temperature, env_data.humidity );
-        k_msleep(1000);
+        int ret = m_envSensor.read( env_data );
+        if( ret == 0 )
+        {
+            LOG_INF( "Temp = %f, Humidity = %f, Pressure = %f, Sea Level Pressure = %f", env_data.temperature,
+                     env_data.humidity, env_data.pressure, env_data.seaLevelPressure );
+        }
+        else
+        {
+            LOG_ERR( "Unable to read environmental data err: %d", ret );
+        }
+
+        k_msleep( 1000 );
     }
 }
