@@ -26,11 +26,11 @@
 
 #include <stdint.h>
 
-class BME280 final
+class BMP280 final
 {
   public:
-    BME280( const struct device* i2c_device );
-    ~BME280() = default;
+    BMP280( const struct device* i2c_device );
+    ~BMP280() = default;
     int pressure( float& pres );
     int temperature( float& temperature );
 
@@ -44,6 +44,7 @@ class BME280 final
     uint8_t pressureOverSampling();
     int read( uint8_t* buf, uint32_t numBytes, uint16_t addr );
     int write( const uint8_t* buf, uint32_t numBytes, uint16_t addr );
+    int ctrlMeas();
     uint16_t digT1;
     int16_t digT2;
     int16_t digT3;

@@ -26,7 +26,7 @@
 
 #include "../interfaces/ienv_sensor.h"
 #include "../drivers/sht40/sht40.h"
-#include "../drivers/bme280/bme280.h"
+#include "../drivers/bmp280/bmp280.h"
 
 #include <zephyr/device.h>
 
@@ -38,6 +38,6 @@ public:
 
 private:
     SHT40 sht40;
-    BME280 m_bme280;
+    BMP280 m_bmp280;
 };
 

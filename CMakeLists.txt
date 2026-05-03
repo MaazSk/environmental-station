@@ -9,4 +9,4 @@ target_sources(app PRIVATE app/main.cpp
                            app/weather_station.cpp
                            drivers/sht40/sht40.cpp
                            sensors/env_sensor.cpp
-                           drivers/bme280/bme280.cpp)
+                           drivers/bmp280/bmp280.cpp)
