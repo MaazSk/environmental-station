@@ -31,6 +31,7 @@ class BMP280 final
   public:
     BMP280( const struct device* i2c_device, float altitude = CONFIG_BMP280_ALTITUDE );
     ~BMP280() = default;
+    int init();
     int pressure( float& pres );
     int temperature( float& temperature );
     float altitude() const;
@@ -42,7 +43,7 @@ class BMP280 final
     int calibration();
     int configure();
     int id();
-    void reset();
+    int reset();
     void pressureOverSampling( uint8_t overSampling );
     uint8_t pressureOverSampling();
     int read( uint8_t* buf, uint32_t numBytes, uint16_t addr );

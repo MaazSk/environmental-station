@@ -24,6 +24,8 @@
 
 #include "bmp280.h"
 
+#include <errno.h>
+#include <zephyr/kernel.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/logging/log.h>
 #include <cmath>
@@ -156,11 +158,22 @@ BMP280::BMP280( const struct device* i2c_device, float altitude )
           m_altitude( altitude )
 {
     LOG_DBG( "Sea level altitude is: %f", m_altitude );
+}
 
-    reset();
+int BMP280::init()
+{
+    int ret = reset();
+    if( ret != 0 )
+    {
+        return ret;
+    }
     k_msleep( 10 );
 
-    uint8_t chipId = id();
+    int chipId = id();
+    if( chipId < 0 )
+    {
+        return chipId;
+    }
 
     if( chipId == bmp280::val::BME_CHIP_ID )
     {
@@ -173,15 +186,20 @@ BMP280::BMP280( const struct device* i2c_device, float altitude )
     else
     {
         LOG_ERR( "Unknown Device: 0x%x", chipId );
+        return -ENODEV;
     }
 
-    calibration();
+    ret = calibration();
+    if( ret != 0 )
+    {
+        return ret;
+    }
     k_msleep( 5 );
 
-    ctrlMeas();
+    return ctrlMeas();
 }
 
-void BMP280::reset()
+int BMP280::reset()
 {
     uint8_t buf[2] = { bmp280::reg::RESET, bmp280::val::RESET };
 
@@ -190,7 +208,10 @@ void BMP280::reset()
     if( err )
     {
         LOG_ERR( "Unable to Reset err: %d", err );
+        return err;
     }
+
+    return 0;
 }
 
 int BMP280::id()
@@ -220,6 +241,7 @@ int BMP280::pressure( float& pressure )
     if( err != 0 )
     {
         LOG_ERR( "Unable to get Pressure value, err: %d", err );
+        return err;
     }
     uint32_t adcP = ( (uint32_t)data[0] << bmp280::adc::SHIFT_MSB ) | ( (uint32_t)data[1] << bmp280::adc::SHIFT_LSB ) |
                     ( (uint32_t)data[2] >> bmp280::adc::SHIFT_XLSB );

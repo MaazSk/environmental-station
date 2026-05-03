@@ -25,6 +25,7 @@
 #include "../models/env_data.h"
 #include "weather_station.h"
 
+#include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/kernel.h>
@@ -39,13 +40,14 @@ WeatherStation::WeatherStation()
 {
 }
 
-void WeatherStation::init()
+int WeatherStation::init()
 {
     if( !device_is_ready( wsI2cDevice ) )
     {
         LOG_ERR( "I2C device not ready" );
-        return;
+        return -ENODEV;
     }
+
     for( uint8_t addr = 0; addr < 128; addr++ )
     {
         if( i2c_write( wsI2cDevice, NULL, 0, addr ) == 0 )
@@ -54,6 +56,7 @@ void WeatherStation::init()
         }
     }
     LOG_DBG( "Device is ready to use" );
+    return m_envSensor.init();
 }
 
 void WeatherStation::run()
