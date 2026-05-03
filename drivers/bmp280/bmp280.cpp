@@ -59,6 +59,7 @@ namespace bmp280
         constexpr uint8_t CTRL_MEAS = 0xF4;
         constexpr uint8_t CALIB_START = 0x88;
         constexpr uint8_t CALIB_END = 0x9F;
+        constexpr uint8_t PRESS_MSB = 0xF7;
     }
 
     // =========================
@@ -110,21 +111,48 @@ namespace bmp280
     // =========================
     namespace comp
     {
-        constexpr uint8_t SHIFT_1 = 3;
-        constexpr uint8_t SHIFT_2 = 4;
-        constexpr uint8_t SHIFT_3 = 11;
-        constexpr uint8_t SHIFT_4 = 12;
-        constexpr uint8_t SHIFT_5 = 14;
-        constexpr uint8_t SHIFT_TEMP_FINAL = 8;
+        namespace temp
+        {
+            constexpr uint8_t SHIFT_1 = 3;
+            constexpr uint8_t SHIFT_2 = 4;
+            constexpr uint8_t SHIFT_3 = 11;
+            constexpr uint8_t SHIFT_4 = 12;
+            constexpr uint8_t SHIFT_5 = 14;
+            constexpr uint8_t SHIFT_FINAL = 8;
 
-        constexpr int32_t TEMP_MULTIPLIER = 5;
-        constexpr int32_t TEMP_OFFSET = 128;
-        constexpr float TEMP_DIVISOR = 100.0f;
+            constexpr int32_t MULTIPLIER = 5;
+            constexpr int32_t OFFSET = 128;
+            constexpr float DIVISOR = 100.0f;
+        }
+
+        namespace press
+        {
+            constexpr int32_t T_FINE_OFFSET = 128000;
+
+            constexpr int64_t SHIFT_17 = 17;
+            constexpr int64_t SHIFT_35 = 35;
+            constexpr int64_t SHIFT_8 = 8;
+            constexpr int64_t SHIFT_12 = 12;
+            constexpr int64_t SHIFT_47 = 47;
+            constexpr int64_t SHIFT_33 = 33;
+            constexpr int64_t SHIFT_31 = 31;
+            constexpr int64_t SHIFT_13 = 13;
+            constexpr int64_t SHIFT_25 = 25;
+            constexpr int64_t SHIFT_19 = 19;
+            constexpr int64_t SHIFT_4 = 4;
+
+            constexpr int32_t DIVISOR = 256;
+        }
+    }
+
+    namespace raw
+    {
+        constexpr int32_t ADC_PRES_OFFSET = 1048576; // 2^20
     }
 }
 
-BMP280::BMP280( const struct device* i2c_device )
-        : i2c_dev( i2c_device )
+BMP280::BMP280( const struct device* i2c_device, float altitude )
+        : i2c_dev( i2c_device ), m_altitude(altitude)
 {
     reset();
     k_msleep( 10 );
@@ -182,6 +210,48 @@ int BMP280::id()
 int BMP280::pressure( float& pressure )
 {
     int err;
+    uint8_t reg = bmp280::reg::PRESS_MSB;
+    uint8_t data[3];
+
+    err = i2c_write_read( i2c_dev, bmp280::reg::ADDRESS, &reg, sizeof( reg ), data, sizeof( data ) );
+    if( err != 0 )
+    {
+        LOG_ERR( "Unable to get Pressure value, err: %d", err );
+    }
+    uint32_t adcP = ( (uint32_t)data[0] << bmp280::adc::SHIFT_MSB ) | ( (uint32_t)data[1] << bmp280::adc::SHIFT_LSB ) |
+                    ( (uint32_t)data[2] >> bmp280::adc::SHIFT_XLSB );
+
+    int64_t var1, var2, p;
+
+    var1 = ( (int64_t)m_tFine ) - bmp280::comp::press::T_FINE_OFFSET;
+
+    var2 = var1 * var1 * (int64_t)m_digP6;
+    var2 += ( var1 * (int64_t)m_digP5 ) << bmp280::comp::press::SHIFT_17;
+    var2 += ( (int64_t)m_digP4 ) << bmp280::comp::press::SHIFT_35;
+
+    var1 = ( ( var1 * var1 * (int64_t)m_digP3 ) >> bmp280::comp::press::SHIFT_8 ) +
+           ( ( var1 * (int64_t)m_digP2 ) << bmp280::comp::press::SHIFT_12 );
+
+    var1 = ( ( ( ( (int64_t)1 ) << bmp280::comp::press::SHIFT_47 ) + var1 ) * (int64_t)m_digP1 ) >> bmp280::comp::press::SHIFT_33;
+
+    if( var1 == 0 )
+    {
+        return -1;
+    }
+
+    p = bmp280::raw::ADC_PRES_OFFSET - adcP;
+
+    p = ( ( ( p << bmp280::comp::press::SHIFT_31 ) - var2 ) * 3125 ) / var1;
+
+    var1 = ( (int64_t)m_digP9 * ( p >> bmp280::comp::press::SHIFT_13 ) * ( p >> bmp280::comp::press::SHIFT_13 ) ) >>
+           bmp280::comp::press::SHIFT_25;
+
+    var2 = ( (int64_t)m_digP8 * p ) >> bmp280::comp::press::SHIFT_19;
+
+    p = ( ( p + var1 + var2 ) >> bmp280::comp::press::SHIFT_8 ) + ( ( (int64_t)m_digP7 ) << bmp280::comp::press::SHIFT_4 );
+
+    pressure = (float)p / bmp280::comp::press::DIVISOR;
+    LOG_INF( "Pressure is: %f", pressure );
 
     return 0;
 }
@@ -201,24 +271,24 @@ int BMP280::temperature( float& tempera )
     uint32_t adcT = ( (uint32_t)temp[0] << bmp280::adc::SHIFT_MSB ) | ( (uint32_t)temp[1] << bmp280::adc::SHIFT_LSB ) |
                     ( (uint32_t)temp[2] >> bmp280::adc::SHIFT_XLSB );
 
-    int32_t var1 = ( ( ( ( adcT >> bmp280::comp::SHIFT_1 ) - ( (int32_t)digT1 << 1 ) ) ) * (int32_t)digT2 ) >>
-                   bmp280::comp::SHIFT_3;
+    int32_t var1 = ( ( ( ( adcT >> bmp280::comp::temp::SHIFT_1 ) - ( (int32_t)m_digT1 << 1 ) ) ) * (int32_t)m_digT2 ) >>
+                   bmp280::comp::temp::SHIFT_3;
 
-    int32_t var2 = ( ( ( ( ( adcT >> bmp280::comp::SHIFT_2 ) - (int32_t)digT1 ) *
-                         ( ( adcT >> bmp280::comp::SHIFT_2 ) - (int32_t)digT1 ) ) >>
-                       bmp280::comp::SHIFT_4 ) *
-                     (int32_t)digT3 ) >>
-                   bmp280::comp::SHIFT_5;
+    int32_t var2 = ( ( ( ( ( adcT >> bmp280::comp::temp::SHIFT_2 ) - (int32_t)m_digT1 ) *
+                         ( ( adcT >> bmp280::comp::temp::SHIFT_2 ) - (int32_t)m_digT1 ) ) >>
+                       bmp280::comp::temp::SHIFT_4 ) *
+                     (int32_t)m_digT3 ) >>
+                   bmp280::comp::temp::SHIFT_5;
 
-    tFine = var1 + var2;
+    m_tFine = var1 + var2;
 
     tempera =
-        ( ( tFine * bmp280::comp::TEMP_MULTIPLIER + bmp280::comp::TEMP_OFFSET ) >> bmp280::comp::SHIFT_TEMP_FINAL ) /
-        bmp280::comp::TEMP_DIVISOR;
+        ( ( m_tFine * bmp280::comp::temp::MULTIPLIER + bmp280::comp::temp::OFFSET ) >> bmp280::comp::temp::SHIFT_FINAL ) /
+        bmp280::comp::temp::DIVISOR;
 
-    LOG_INF( "adcT = %u", adcT );
-    LOG_INF( "t_fine = %d", tFine );
-    LOG_INF( "Temperature is: %f", tempera );
+    LOG_DBG( "adcT = %u", adcT );
+    LOG_DBG( "t_fine = %d", m_tFine );
+    LOG_DBG( "Temperature is: %f", tempera );
     return 0;
 }
 
@@ -234,31 +304,31 @@ int BMP280::calibration()
         LOG_ERR( "Unable to read calibration data err: %d", err );
         return err;
     }
-    digT1 = ( buf[1] << 8 ) | buf[0];
-    digT2 = ( buf[3] << 8 ) | buf[2];
-    digT3 = ( buf[5] << 8 ) | buf[4];
-    digP1 = ( buf[7] << 8 ) | buf[6];
-    digP2 = ( buf[9] << 8 ) | buf[8];
-    digP3 = ( buf[11] << 8 ) | buf[10];
-    digP4 = ( buf[13] << 8 ) | buf[12];
-    digP5 = ( buf[15] << 8 ) | buf[14];
-    digP6 = ( buf[17] << 8 ) | buf[16];
-    digP7 = ( buf[19] << 8 ) | buf[18];
-    digP8 = ( buf[21] << 8 ) | buf[20];
-    digP9 = ( buf[23] << 8 ) | buf[22];
+    m_digT1 = ( buf[1] << 8 ) | buf[0];
+    m_digT2 = ( buf[3] << 8 ) | buf[2];
+    m_digT3 = ( buf[5] << 8 ) | buf[4];
+    m_digP1 = ( buf[7] << 8 ) | buf[6];
+    m_digP2 = ( buf[9] << 8 ) | buf[8];
+    m_digP3 = ( buf[11] << 8 ) | buf[10];
+    m_digP4 = ( buf[13] << 8 ) | buf[12];
+    m_digP5 = ( buf[15] << 8 ) | buf[14];
+    m_digP6 = ( buf[17] << 8 ) | buf[16];
+    m_digP7 = ( buf[19] << 8 ) | buf[18];
+    m_digP8 = ( buf[21] << 8 ) | buf[20];
+    m_digP9 = ( buf[23] << 8 ) | buf[22];
 
-    LOG_DBG( "digT1= 0x%x", digT1 );
-    LOG_DBG( "digT2= 0x%x", digT2 );
-    LOG_DBG( "digT3= 0x%x", digT3 );
-    LOG_DBG( "digP1= 0x%x", digP1 );
-    LOG_DBG( "digP2= 0x%x", digP2 );
-    LOG_DBG( "digP3= 0x%x", digP3 );
-    LOG_DBG( "digP4= 0x%x", digP4 );
-    LOG_DBG( "digP5= 0x%x", digP5 );
-    LOG_DBG( "digP6= 0x%x", digP6 );
-    LOG_DBG( "digP7= 0x%x", digP7 );
-    LOG_DBG( "digP8= 0x%x", digP8 );
-    LOG_DBG( "digP9= 0x%x", digP9 );
+    LOG_DBG( "m_digT1= 0x%x", m_digT1 );
+    LOG_DBG( "m_digT2= 0x%x", m_digT2 );
+    LOG_DBG( "m_digT3= 0x%x", m_digT3 );
+    LOG_DBG( "m_digP1= 0x%x", m_digP1 );
+    LOG_DBG( "m_digP2= 0x%x", m_digP2 );
+    LOG_DBG( "m_digP3= 0x%x", m_digP3 );
+    LOG_DBG( "m_digP4= 0x%x", m_digP4 );
+    LOG_DBG( "m_digP5= 0x%x", m_digP5 );
+    LOG_DBG( "m_digP6= 0x%x", m_digP6 );
+    LOG_DBG( "m_digP7= 0x%x", m_digP7 );
+    LOG_DBG( "m_digP8= 0x%x", m_digP8 );
+    LOG_DBG( "m_digP9= 0x%x", m_digP9 );
     return 0;
 }
 int BMP280::configure()

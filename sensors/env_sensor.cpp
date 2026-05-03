@@ -49,14 +49,16 @@ int EnvSensor::read( env_data_t& data )
         LOG_ERR("Unable to get SHT4X values err: %d",ret);
         return ret;
     }
+    float t = 0;
+    m_bmp280.temperature(t);
     ret = m_bmp280.pressure(pressure);
     if( ret != 0 )
     {
         LOG_ERR("Unable to get BME280 values err: %d",ret);
         return ret;
     }
-    float t = 0;
-    m_bmp280.temperature(t);
+    // float t = 0;
+    // m_bmp280.temperature(t);
 
 
     // Fill model

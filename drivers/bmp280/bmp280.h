@@ -29,7 +29,7 @@
 class BMP280 final
 {
   public:
-    BMP280( const struct device* i2c_device );
+    BMP280( const struct device* i2c_device, float altitude = CONFIG_BMP280_ALTITUDE );
     ~BMP280() = default;
     int pressure( float& pres );
     int temperature( float& temperature );
@@ -45,17 +45,19 @@ class BMP280 final
     int read( uint8_t* buf, uint32_t numBytes, uint16_t addr );
     int write( const uint8_t* buf, uint32_t numBytes, uint16_t addr );
     int ctrlMeas();
-    uint16_t digT1;
-    int16_t digT2;
-    int16_t digT3;
-    uint16_t digP1;
-    int16_t digP2;
-    int16_t digP3;
-    int16_t digP4;
-    int16_t digP5;
-    int16_t digP6;
-    int16_t digP7;
-    int16_t digP8;
-    int16_t digP9;
-    int32_t tFine;
+    uint16_t m_digT1;
+    int16_t m_digT2;
+    int16_t m_digT3;
+    uint16_t m_digP1;
+    int16_t m_digP2;
+    int16_t m_digP3;
+    int16_t m_digP4;
+    int16_t m_digP5;
+    int16_t m_digP6;
+    int16_t m_digP7;
+    int16_t m_digP8;
+    int16_t m_digP9;
+    int32_t m_tFine;
+
+    float m_altitude;
 };

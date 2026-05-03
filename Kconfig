@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+
+menu "Weather Station"
+
+config BMP280_ALTITUDE
+    int "Default altitude in meters"
+    default 560
+    help
+      Altitude of device location above sea level (meters)
+    endmenu
+
+source "Kconfig.zephyr"
