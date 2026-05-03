@@ -8,11 +8,11 @@
  &i2c1{
     status="okay";
     pinctrl-0 = < &i2c1_default >;
-   sht40:sht40@40{
+   sht40:sht40@44{
     compatible="sensirion,sht4x";
     repeatability=<0>;
     status="okay";
-    reg=<0x40>;
+    reg=<0x44>;
    };
    bmp280:bmp280@76{
     status = "okay";

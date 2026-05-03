@@ -28,7 +28,7 @@
 #include <zephyr/logging/log.h>
 #include <cmath>
 
-LOG_MODULE_REGISTER( bmp280, LOG_LEVEL_DBG );
+LOG_MODULE_REGISTER( bmp280, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 // 0xF9, 0xF8, 0xF7 read only       Pressure coordinates
 // 0xE0             write only      Reset registers         write 0xB6 to complete reset
@@ -152,8 +152,11 @@ namespace bmp280
 }
 
 BMP280::BMP280( const struct device* i2c_device, float altitude )
-        : i2c_dev( i2c_device ), m_altitude(altitude)
+        : i2c_dev( i2c_device ),
+          m_altitude( altitude )
 {
+    LOG_DBG( "Sea level altitude is: %f", m_altitude );
+
     reset();
     k_msleep( 10 );
 
@@ -232,7 +235,8 @@ int BMP280::pressure( float& pressure )
     var1 = ( ( var1 * var1 * (int64_t)m_digP3 ) >> bmp280::comp::press::SHIFT_8 ) +
            ( ( var1 * (int64_t)m_digP2 ) << bmp280::comp::press::SHIFT_12 );
 
-    var1 = ( ( ( ( (int64_t)1 ) << bmp280::comp::press::SHIFT_47 ) + var1 ) * (int64_t)m_digP1 ) >> bmp280::comp::press::SHIFT_33;
+    var1 = ( ( ( ( (int64_t)1 ) << bmp280::comp::press::SHIFT_47 ) + var1 ) * (int64_t)m_digP1 ) >>
+           bmp280::comp::press::SHIFT_33;
 
     if( var1 == 0 )
     {
@@ -248,7 +252,8 @@ int BMP280::pressure( float& pressure )
 
     var2 = ( (int64_t)m_digP8 * p ) >> bmp280::comp::press::SHIFT_19;
 
-    p = ( ( p + var1 + var2 ) >> bmp280::comp::press::SHIFT_8 ) + ( ( (int64_t)m_digP7 ) << bmp280::comp::press::SHIFT_4 );
+    p = ( ( p + var1 + var2 ) >> bmp280::comp::press::SHIFT_8 ) +
+        ( ( (int64_t)m_digP7 ) << bmp280::comp::press::SHIFT_4 );
 
     pressure = (float)p / bmp280::comp::press::DIVISOR;
     LOG_INF( "Pressure is: %f", pressure );
@@ -282,9 +287,9 @@ int BMP280::temperature( float& tempera )
 
     m_tFine = var1 + var2;
 
-    tempera =
-        ( ( m_tFine * bmp280::comp::temp::MULTIPLIER + bmp280::comp::temp::OFFSET ) >> bmp280::comp::temp::SHIFT_FINAL ) /
-        bmp280::comp::temp::DIVISOR;
+    tempera = ( ( m_tFine * bmp280::comp::temp::MULTIPLIER + bmp280::comp::temp::OFFSET ) >>
+                bmp280::comp::temp::SHIFT_FINAL ) /
+              bmp280::comp::temp::DIVISOR;
 
     LOG_DBG( "adcT = %u", adcT );
     LOG_DBG( "t_fine = %d", m_tFine );
@@ -363,4 +368,18 @@ int BMP280::ctrlMeas()
     }
 
     return 0;
+}
+
+float BMP280::seaLevelPressure( float pressure ) const
+{
+    return pressure * pow( 1.0f - ( m_altitude / 44330.0f ), -5.255f );
+}
+
+float BMP280::altitude() const
+{
+    return m_altitude;
+}
+void BMP280::altitude( float alt )
+{
+    m_altitude = alt;
 }

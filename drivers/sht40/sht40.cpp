@@ -30,7 +30,7 @@
 #include <zephyr/logging/log.h>
 
 const char* TAGS = "Sht40 driver";
-LOG_MODULE_REGISTER( sht40, LOG_LEVEL_INF );
+LOG_MODULE_REGISTER( sht40, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 constexpr uint8_t SHT4X_CMD_MEASURE_T_H_HIGH_PRECISION = 0xFD; // Measure Temperature and Humidity with High Precision
 constexpr uint8_t SHT4X_CMD_MEASURE_T_H_MEDIUM_PRECISION =

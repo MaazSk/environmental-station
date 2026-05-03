@@ -30,7 +30,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-LOG_MODULE_REGISTER( weather_station, LOG_LEVEL_DBG );
+LOG_MODULE_REGISTER( weather_station, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 const struct device* wsI2cDevice = DEVICE_DT_GET( DT_ALIAS( env_i2c ) );
 

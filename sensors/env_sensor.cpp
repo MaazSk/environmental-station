@@ -27,7 +27,7 @@
 #include <zephyr/logging/log.h>
 
 // const char* TAGS = "ENV Sensor";
-LOG_MODULE_REGISTER(env_sensor, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(env_sensor, CONFIG_WEATHER_STATION_LOG_LEVEL);
 
 EnvSensor::EnvSensor( const struct device* i2c_dev )
         : sht40( i2c_dev ), m_bmp280(i2c_dev)
@@ -57,8 +57,8 @@ int EnvSensor::read( env_data_t& data )
         LOG_ERR("Unable to get BME280 values err: %d",ret);
         return ret;
     }
-    // float t = 0;
-    // m_bmp280.temperature(t);
+    data.seaLevelPressure = m_bmp280.seaLevelPressure(pressure);
+    LOG_INF("Sea Level pressure is: %f",data.seaLevelPressure);
 
 
     // Fill model

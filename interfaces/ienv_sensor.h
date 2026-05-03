@@ -31,5 +31,5 @@ class IEnvSensor{
 
     public:
     virtual ~IEnvSensor() = default;
-    virtual int read(env_data_t &data);
+    virtual int read(env_data_t &data) = 0;
 };

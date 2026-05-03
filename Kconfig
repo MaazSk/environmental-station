@@ -7,6 +7,14 @@ config BMP280_ALTITUDE
     default 560
     help
       Altitude of device location above sea level (meters)
-    endmenu
+    
 
+config WEATHER_STATION_LOG_LEVEL
+    int "Weather station app Log Level"
+    default 3
+    help
+      Max Log level for weather station application
+
+
+endmenu
 source "Kconfig.zephyr"

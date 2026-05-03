@@ -33,6 +33,9 @@ class BMP280 final
     ~BMP280() = default;
     int pressure( float& pres );
     int temperature( float& temperature );
+    float altitude() const;
+    void altitude(float alt);
+    float seaLevelPressure(float pressure) const;
 
   private:
     const struct device* i2c_dev = nullptr;
