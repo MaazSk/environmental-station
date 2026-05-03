@@ -47,7 +47,7 @@ int WeatherStation::init()
         LOG_ERR( "I2C device not ready" );
         return -ENODEV;
     }
-    #if (CONFIG_CHECK_I2C_ADDRESS == 1)
+#if ( CONFIG_CHECK_I2C_ADDRESS == 1 )
     for( uint8_t addr = 0; addr < 128; addr++ )
     {
         if( i2c_write( wsI2cDevice, NULL, 0, addr ) == 0 )
@@ -55,7 +55,7 @@ int WeatherStation::init()
             LOG_INF( "Found device at 0x%02X", addr );
         }
     }
-    #endif
+#endif
     LOG_DBG( "Device is ready to use" );
     return m_envSensor.init();
 }
@@ -68,8 +68,9 @@ void WeatherStation::run()
         int ret = m_envSensor.read( env_data );
         if( ret == 0 )
         {
-            LOG_INF( "Temp = %f, Humidity = %f, Pressure = %f, Sea Level Pressure = %f", env_data.temperature,
-                     env_data.humidity, env_data.pressure, env_data.seaLevelPressure );
+            LOG_INF( "Temp = %.2f °C, Humidity = %.2f %%, Pressure = %.2f hPa, Sea Level Pressure = %.2f hPa",
+                     env_data.temperature, env_data.humidity, env_data.pressure / 100.0f,
+                     env_data.seaLevelPressure / 100.0f );
         }
         else
         {
