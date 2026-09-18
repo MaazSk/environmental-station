@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 class Sgp41 final
@@ -36,5 +37,7 @@ class Sgp41 final
   private:
     int startOfConversion();
     const struct device* i2c_dev = nullptr;
-    uint8_t crc( uint8_t* data, uint8_t len );
+    uint8_t crc( uint16_t inputData, uint8_t len );
+    bool serialNumber( std::array<uint16_t, 3>& serialNumberData );
+    uint16_t toUint16( uint8_t msb, uint8_t lsb );
 };

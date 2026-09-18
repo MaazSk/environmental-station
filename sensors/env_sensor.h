@@ -30,12 +30,21 @@
 
 #include <zephyr/device.h>
 
-class EnvSensor final: public IEnvSensor{
+enum EnvSensorError {
+    ENV_SENSOR_OK = 0,
+    ENV_SENSOR_SHT40_ERROR = -1,
+    ENV_SENSOR_BMP280_ERROR = -2,
+    ENV_SENSOR_SGP41_ERROR = -3,
+    ENV_SENSOR_PM_ERROR = -4,
+};
+
+
+class EnvSensor final{
 public:
     EnvSensor(const struct device* i2c_dev);
 
     int init();
-    int read(env_data_t& data) override;
+    EnvSensorError read(env_data_t& data);
 
 private:
     SHT40 sht40;
