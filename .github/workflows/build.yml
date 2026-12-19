@@ -1,18 +1,19 @@
 name: Build
 
-# Run on every pull request (pass/fail check before merge) and on every
-# push to main (so main itself is always verified too).
+# When this pipeline runs: on pull requests, on pushes to main, and
+# whenever a version tag is pushed.
 on:
   pull_request:
   push:
     branches:
       - main
+    tags:
+      - "v*"
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-    # Official Zephyr project image: SDK, toolchains and west already
-    # installed, so each run skips ~10+ minutes of setup.
+    # Ready-made environment with the Zephyr build tools already installed.
     container: ghcr.io/zephyrproject-rtos/ci:v0.28.8
     env:
       CMAKE_PREFIX_PATH: /opt/toolchains
@@ -30,8 +31,19 @@ jobs:
         with:
           path: weather-station
 
-      # west.yml in weather-station/ pins the exact Zephyr revision this
-      # app is built against, so this recreates the same tree every time.
+      # Remember the downloaded Zephyr files between runs, so we don't have
+      # to download them all over again every single time.
+      - name: Cache west workspace
+        uses: actions/cache@v4
+        with:
+          path: |
+            zephyr
+            modules
+            bootloader
+            tools
+          key: west-workspace-${{ hashFiles('weather-station/west.yml') }}
+
+      # Download Zephyr itself (the version this app needs).
       - name: Initialize west workspace
         run: |
           west init -l weather-station
@@ -45,3 +57,67 @@ jobs:
       - name: Build ${{ matrix.board }}
         run: |
           west build -p always -b ${{ matrix.board }} weather-station
+
+      # Collect the files needed to flash the firmware onto a real board,
+      # and zip them up together with a short README.
+      - name: Package flashable firmware
+        run: |
+          board_slug=$(echo "${{ matrix.board }}" | tr '/' '_')
+          hex_file=$(awk '/^  hex_file:/ {print $2}' build/zephyr/runners.yaml)
+          bin_file=$(awk '/^  bin_file:/ {print $2}' build/zephyr/runners.yaml)
+
+          stage="stage/weather-station-${board_slug}"
+          mkdir -p "$stage" dist
+
+          cp "build/zephyr/${hex_file}" "$stage/"
+          cp "build/zephyr/${bin_file}" "$stage/"
+          cp "build/zephyr/zephyr.elf" "$stage/"
+
+          printf '%s\n' \
+            "Weather Station firmware" \
+            "Board:  ${{ matrix.board }}" \
+            "Zephyr: $(git -C zephyr describe --tags --always)" \
+            "Built:  ${{ github.sha }}" \
+            "" \
+            "To flash with west (from a configured west workspace):" \
+            "  west flash --hex-file ${hex_file}" \
+            "" \
+            "Or with nrfjprog (Nordic boards):" \
+            "  nrfjprog --program ${hex_file} --chiperase --verify -r" \
+            > "$stage/README.txt"
+
+          (cd stage && zip -r "../dist/weather-station-${board_slug}.zip" "weather-station-${board_slug}")
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weather-station-${{ matrix.board }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only runs when a version tag (like v1.0.0) is pushed. Takes the zips
+  # from the build above and publishes them as a downloadable release.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: weather-station-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.zip \
+            --repo "${{ github.repository }}" \
+            --title "${{ github.ref_name }}" \
+            --generate-notes
