@@ -1,10 +1,12 @@
 name: Build
 
-# Run on every push to a branch and every pull request, so a PR shows a
-# pass/fail check before it's merged.
+# Run on every pull request (pass/fail check before merge) and on every
+# push to main (so main itself is always verified too).
 on:
-  push:
   pull_request:
+  push:
+    branches:
+      - main
 
 jobs:
   build:
