@@ -18,13 +18,6 @@ jobs:
     env:
       CMAKE_PREFIX_PATH: /opt/toolchains
 
-    strategy:
-      fail-fast: false
-      matrix:
-        board:
-          - nrf7002dk/nrf5340/cpuapp
-          - nrf9160dk/nrf9160/ns
-
     steps:
       - name: Checkout weather-station
         uses: actions/checkout@v4
@@ -54,46 +47,79 @@ jobs:
           west --version
           git -C zephyr describe --tags --always
 
-      - name: Build ${{ matrix.board }}
+      # The container image doesn't come with zip, which we need below to
+      # package the firmware.
+      - name: Install zip
         run: |
-          west build -p always -b ${{ matrix.board }} weather-station
+          apt-get update -qq
+          apt-get install -y -qq zip
 
-      # Collect the files needed to flash the firmware onto a real board,
-      # and zip them up together with a short README.
-      - name: Package flashable firmware
+      # Build each board one after another, in this one job, instead of
+      # one job per board: there's only one checkout/cache/west-update to
+      # do, instead of repeating it per board. If a board fails, we still
+      # go on to build the rest, then fail the pipeline at the end and
+      # say which board(s) broke.
+      - name: Build and package firmware
         run: |
-          board_slug=$(echo "${{ matrix.board }}" | tr '/' '_')
-          hex_file=$(awk '/^  hex_file:/ {print $2}' build/zephyr/runners.yaml)
-          bin_file=$(awk '/^  bin_file:/ {print $2}' build/zephyr/runners.yaml)
+          boards=(
+            "nrf7002dk/nrf5340/cpuapp"
+            "nrf9160dk/nrf9160/ns"
+          )
+          failed=()
+          mkdir -p dist
 
-          stage="stage/weather-station-${board_slug}"
-          mkdir -p "$stage" dist
+          for board in "${boards[@]}"; do
+            echo "::group::Building ${board}"
+            slug=$(echo "$board" | tr '/' '_')
+            build_dir="build/${slug}"
 
-          cp "build/zephyr/${hex_file}" "$stage/"
-          cp "build/zephyr/${bin_file}" "$stage/"
-          cp "build/zephyr/zephyr.elf" "$stage/"
+            if ! west build -p always -b "$board" -d "$build_dir" weather-station; then
+              echo "::error::Build failed for ${board}"
+              failed+=("$board")
+              echo "::endgroup::"
+              continue
+            fi
 
-          printf '%s\n' \
-            "Weather Station firmware" \
-            "Board:  ${{ matrix.board }}" \
-            "Zephyr: $(git -C zephyr describe --tags --always)" \
-            "Built:  ${{ github.sha }}" \
-            "" \
-            "To flash with west (from a configured west workspace):" \
-            "  west flash --hex-file ${hex_file}" \
-            "" \
-            "Or with nrfjprog (Nordic boards):" \
-            "  nrfjprog --program ${hex_file} --chiperase --verify -r" \
-            > "$stage/README.txt"
+            # Collect the files needed to flash this board, and zip them
+            # up together with a short README.
+            hex_file=$(awk '/^  hex_file:/ {print $2}' "$build_dir/zephyr/runners.yaml")
+            bin_file=$(awk '/^  bin_file:/ {print $2}' "$build_dir/zephyr/runners.yaml")
+            stage="stage/weather-station-${slug}"
+            mkdir -p "$stage"
 
-          (cd stage && zip -r "../dist/weather-station-${board_slug}.zip" "weather-station-${board_slug}")
+            cp "$build_dir/zephyr/${hex_file}" "$stage/"
+            cp "$build_dir/zephyr/${bin_file}" "$stage/"
+            cp "$build_dir/zephyr/zephyr.elf" "$stage/"
+
+            printf '%s\n' \
+              "Weather Station firmware" \
+              "Board:  ${board}" \
+              "Zephyr: $(git -C zephyr describe --tags --always)" \
+              "Built:  ${{ github.sha }}" \
+              "" \
+              "To flash with west (from a configured west workspace):" \
+              "  west flash --hex-file ${hex_file}" \
+              "" \
+              "Or with nrfjprog (Nordic boards):" \
+              "  nrfjprog --program ${hex_file} --chiperase --verify -r" \
+              > "$stage/README.txt"
+
+            (cd stage && zip -r "../dist/weather-station-${slug}.zip" "weather-station-${slug}")
+            echo "::endgroup::"
+          done
+
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed boards: ${failed[*]}"
+            exit 1
+          fi
 
       - name: Upload firmware artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: weather-station-${{ matrix.board }}
+          name: weather-station-firmware
           path: dist/*.zip
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
   # Only runs when a version tag (like v1.0.0) is pushed. Takes the zips
@@ -109,9 +135,8 @@ jobs:
       - name: Download firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: weather-station-*
+          name: weather-station-firmware
           path: dist
-          merge-multiple: true
 
       - name: Create GitHub Release
         env:
