@@ -1,0 +1,155 @@
+name: Build
+
+# When this pipeline runs: on pull requests, on pushes to main, and
+# whenever a version tag is pushed.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+# Steps below use bash features (arrays). Running inside a container
+# switches the default shell to sh, which doesn't support those, so force
+# bash for every run step in this workflow.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    # Ready-made environment with the Zephyr build tools already installed.
+    container: ghcr.io/zephyrproject-rtos/ci:v0.28.8
+    env:
+      CMAKE_PREFIX_PATH: /opt/toolchains
+
+    steps:
+      - name: Checkout weather-station
+        uses: actions/checkout@v4
+        with:
+          path: weather-station
+
+      # Remember the downloaded Zephyr files between runs, so we don't have
+      # to download them all over again every single time.
+      - name: Cache west workspace
+        uses: actions/cache@v4
+        with:
+          path: |
+            zephyr
+            modules
+            bootloader
+            tools
+          key: west-workspace-${{ hashFiles('weather-station/west.yml') }}
+
+      # Download Zephyr itself (the version this app needs).
+      - name: Initialize west workspace
+        run: |
+          west init -l weather-station
+          west update -o=--depth=1 -n
+
+      - name: Show toolchain and Zephyr versions
+        run: |
+          west --version
+          git -C zephyr describe --tags --always
+
+      # The container image doesn't come with zip, which we need below to
+      # package the firmware.
+      - name: Install zip
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq zip
+
+      # Build each board one after another, in this one job, instead of
+      # one job per board: there's only one checkout/cache/west-update to
+      # do, instead of repeating it per board. If a board fails, we still
+      # go on to build the rest, then fail the pipeline at the end and
+      # say which board(s) broke.
+      - name: Build and package firmware
+        run: |
+          boards=(
+            "nrf7002dk/nrf5340/cpuapp"
+            "nrf9160dk/nrf9160/ns"
+          )
+          failed=()
+          mkdir -p dist
+
+          for board in "${boards[@]}"; do
+            echo "::group::Building ${board}"
+            slug=$(echo "$board" | tr '/' '_')
+            build_dir="build/${slug}"
+
+            if ! west build -p always -b "$board" -d "$build_dir" weather-station; then
+              echo "::error::Build failed for ${board}"
+              failed+=("$board")
+              echo "::endgroup::"
+              continue
+            fi
+
+            # Collect the files needed to flash this board, and zip them
+            # up together with a short README.
+            hex_file=$(awk '/^  hex_file:/ {print $2}' "$build_dir/zephyr/runners.yaml")
+            bin_file=$(awk '/^  bin_file:/ {print $2}' "$build_dir/zephyr/runners.yaml")
+            stage="stage/weather-station-${slug}"
+            mkdir -p "$stage"
+
+            cp "$build_dir/zephyr/${hex_file}" "$stage/"
+            cp "$build_dir/zephyr/${bin_file}" "$stage/"
+            cp "$build_dir/zephyr/zephyr.elf" "$stage/"
+
+            printf '%s\n' \
+              "Weather Station firmware" \
+              "Board:  ${board}" \
+              "Zephyr: $(git -C zephyr describe --tags --always)" \
+              "Built:  ${{ github.sha }}" \
+              "" \
+              "To flash with west (from a configured west workspace):" \
+              "  west flash --hex-file ${hex_file}" \
+              "" \
+              "Or with nrfjprog (Nordic boards):" \
+              "  nrfjprog --program ${hex_file} --chiperase --verify -r" \
+              > "$stage/README.txt"
+
+            (cd stage && zip -r "../dist/weather-station-${slug}.zip" "weather-station-${slug}")
+            echo "::endgroup::"
+          done
+
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed boards: ${failed[*]}"
+            exit 1
+          fi
+
+      - name: Upload firmware artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weather-station-firmware
+          path: dist/*.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Only runs when a version tag (like v1.0.0) is pushed. Takes the zips
+  # from the build above and publishes them as a downloadable release.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: weather-station-firmware
+          path: dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.zip \
+            --repo "${{ github.repository }}" \
+            --title "${{ github.ref_name }}" \
+            --generate-notes

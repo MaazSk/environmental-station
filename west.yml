@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# West manifest for this application (T2 "star topology": this repo is the
+# manifest repo, Zephyr itself is a project pulled in underneath it).
+#
+# This lets `west init -l weather-station && west update` recreate the exact
+# same Zephyr tree (and all its HAL/module dependencies) on any machine,
+# including a fresh CI runner, with no manual setup.
+
+manifest:
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      # Pinned to the exact commit this app is developed and tested against
+      # (`git describe --tags --always` => v4.3.0-5193-g4f3478391a3).
+      # Bump this deliberately, in its own commit, when moving to a newer
+      # Zephyr — not silently as a side effect of tracking a moving branch.
+      revision: 4f3478391a3c5e555dcd629f9e829378c17b0d62
+      import: true # pulls in zephyr/west.yml, which brings hal_nordic, etc.
+
+  self:
+    path: weather-station
