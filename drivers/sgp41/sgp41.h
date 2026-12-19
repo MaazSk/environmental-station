@@ -32,12 +32,17 @@ class Sgp41 final
   public:
     Sgp41( const struct device* i2c_device );
     ~Sgp41() = default;
+    bool serialNumber( std::array<uint16_t, 3>& serialNumberData );
     int init();
+    bool measure( uint16_t& voc, uint16_t& nox, float temp = 0, float hum = 0 );
 
   private:
     int startOfConversion();
     const struct device* i2c_dev = nullptr;
     uint8_t crc( uint16_t inputData, uint8_t len );
-    bool serialNumber( std::array<uint16_t, 3>& serialNumberData );
+    // bool serialNumber( std::array<uint16_t, 3>& serialNumberData );
     uint16_t toUint16( uint8_t msb, uint8_t lsb );
+    bool executeConditioning();
+    uint16_t tempToTicks( float temp );
+    uint16_t humidityToTicks( float hum );
 };

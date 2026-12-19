@@ -68,9 +68,11 @@ void WeatherStation::run()
         int ret = m_envSensor.read( env_data );
         if( ret == 0 )
         {
-            LOG_INF( "Temp = %.2f °C, Humidity = %.2f %%, Pressure = %.2f hPa, Sea Level Pressure = %.2f hPa",
+            LOG_INF( "Temp = %.2f °C, Humidity = %.2f %%, Pressure = %.2f hPa, Sea Level Pressure = %.2f hPa\r\n"
+                     "VOC = % d,"
+                     "Nox = % d ",
                      env_data.temperature, env_data.humidity, env_data.pressure / 100.0f,
-                     env_data.seaLevelPressure / 100.0f );
+                     env_data.seaLevelPressure / 100.0f, env_data.voc, env_data.nox );
         }
         else
         {
