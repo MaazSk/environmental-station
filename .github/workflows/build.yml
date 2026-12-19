@@ -10,6 +10,13 @@ on:
     tags:
       - "v*"
 
+# Steps below use bash features (arrays). Running inside a container
+# switches the default shell to sh, which doesn't support those, so force
+# bash for every run step in this workflow.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: ubuntu-22.04
