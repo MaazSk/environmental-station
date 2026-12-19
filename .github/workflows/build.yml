@@ -1,0 +1,45 @@
+name: Build
+
+# Run on every push to a branch and every pull request, so a PR shows a
+# pass/fail check before it's merged.
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    # Official Zephyr project image: SDK, toolchains and west already
+    # installed, so each run skips ~10+ minutes of setup.
+    container: ghcr.io/zephyrproject-rtos/ci:v0.28.8
+    env:
+      CMAKE_PREFIX_PATH: /opt/toolchains
+
+    strategy:
+      fail-fast: false
+      matrix:
+        board:
+          - nrf7002dk/nrf5340/cpuapp
+          - nrf9160dk/nrf9160/ns
+
+    steps:
+      - name: Checkout weather-station
+        uses: actions/checkout@v4
+        with:
+          path: weather-station
+
+      # west.yml in weather-station/ pins the exact Zephyr revision this
+      # app is built against, so this recreates the same tree every time.
+      - name: Initialize west workspace
+        run: |
+          west init -l weather-station
+          west update -o=--depth=1 -n
+
+      - name: Show toolchain and Zephyr versions
+        run: |
+          west --version
+          git -C zephyr describe --tags --always
+
+      - name: Build ${{ matrix.board }}
+        run: |
+          west build -p always -b ${{ matrix.board }} weather-station
