@@ -8,5 +8,7 @@ project(weather_station)
 target_sources(app PRIVATE app/main.cpp
                            app/weather_station.cpp
                            drivers/sht40/sht40.cpp
+                           drivers/sgp41/sgp41.cpp
                            sensors/env_sensor.cpp
-                           drivers/bmp280/bmp280.cpp)
+                           drivers/bmp280/bmp280.cpp
+                           sensirion_gas_index_algorithm/sensirion_gas_index_algorithm.c)

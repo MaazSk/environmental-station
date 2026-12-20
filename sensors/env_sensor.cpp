@@ -22,20 +22,24 @@
  * SOFTWARE.
  */
 
-#include "env_sensor.h"
 #include <zephyr/logging/log.h>
+
+#include "env_sensor.h"
 
 // const char* TAGS = "ENV Sensor";
 LOG_MODULE_REGISTER( env_sensor, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 EnvSensor::EnvSensor( const struct device* i2c_dev )
         : sht40( i2c_dev ),
-          m_bmp280( i2c_dev )
+          m_bmp280( i2c_dev ),
+          m_sgp41( i2c_dev )
 {
 }
 
 int EnvSensor::init()
 {
+    GasIndexAlgorithm_init( &m_vocParams, GasIndexAlgorithm_ALGORITHM_TYPE_VOC );
+    GasIndexAlgorithm_init( &m_noxParams, GasIndexAlgorithm_ALGORITHM_TYPE_NOX );
     int ret = sht40.init();
     if( ret != 0 )
     {
@@ -49,27 +53,41 @@ int EnvSensor::init()
         LOG_ERR( "Unable to initialize BMP280 err: %d", ret );
         return ret;
     }
+    ret = m_sgp41.init();
+    if( ret != 0 )
+    {
+        LOG_ERR( "Unable to initialize SGP41 err: %d", ret );
+        return ret;
+    }
 
     return 0;
 }
 
-int EnvSensor::read( env_data_t& data )
+EnvSensorError EnvSensor::read( env_data_t& data )
 {
-
+    EnvSensorError status = ENV_SENSOR_OK;
     int ret = sht40.read( data.temperature, data.humidity );
     if( ret != 0 )
     {
         LOG_ERR( "Unable to get SHT4X values err: %d", ret );
-        return ret;
+        status = ENV_SENSOR_SHT40_ERROR;
     }
 
     ret = m_bmp280.pressure( data.pressure );
     if( ret != 0 )
     {
         LOG_ERR( "Unable to get BMP280 values err: %d", ret );
-        return ret;
+        status = ENV_SENSOR_BMP280_ERROR;
     }
     data.seaLevelPressure = m_bmp280.seaLevelPressure( data.pressure );
 
-    return 0;
+    if( !m_sgp41.measure( data.voc, data.nox, data.temperature, data.humidity ) )
+    {
+        LOG_ERR( "Unable to get VOC and Nox values" );
+        status = ENV_SENSOR_SGP41_ERROR;
+    }
+    GasIndexAlgorithm_process( &m_vocParams, data.voc, &data.vocIndex );
+    GasIndexAlgorithm_process( &m_noxParams, data.nox, &data.noxIndex );
+
+    return status;
 }
