@@ -1,6 +1,6 @@
-# weather-station
+# environmental-station
 
-A Zephyr RTOS weather station application targeting the nRF7002DK and nRF9160DK boards. It reads temperature, humidity, and pressure over I2C and logs the results periodically.
+A Zephyr RTOS environmental station application targeting the nRF7002DK and nRF9160DK boards. It reads temperature, humidity, pressure, and air quality (VOC/NOx) over I2C and logs the results periodically.
 
 ## Hardware
 
@@ -8,6 +8,7 @@ A Zephyr RTOS weather station application targeting the nRF7002DK and nRF9160DK 
 - **Sensors:**
   - SHT40 — temperature & humidity (I2C address `0x44`)
   - BMP280 — pressure & altitude-derived sea level pressure (I2C address `0x76`)
+  - SGP41 — VOC & NOx gas index (I2C address `0x59`)
 
 Sensor wiring is defined per board in [boards/](boards/):
 - [nrf7002dk_nrf5340_cpuapp.overlay](boards/nrf7002dk_nrf5340_cpuapp.overlay) uses `i2c1`
@@ -16,7 +17,7 @@ Sensor wiring is defined per board in [boards/](boards/):
 ## Project layout
 
 - [app/](app/) — entry point and `WeatherStation` run loop
-- [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`)
+- [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`, `sgp41`)
 - [sensors/](sensors/) — `EnvSensor`, which aggregates all driver readings into one `env_data_t`
 - [interfaces/](interfaces/) — `IEnvSensor` abstraction
 - [models/](models/) — shared data structures (`env_data_t`)
