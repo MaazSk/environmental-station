@@ -30,6 +30,8 @@ struct env_data_t
 {
     uint16_t voc = 0; // later
     uint16_t nox = 0;
+    int32_t vocIndex = 0;
+    int32_t noxIndex = 0;
     float temperature = 0;
     float humidity = 0;
     float pressure = 0;

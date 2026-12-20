@@ -69,10 +69,11 @@ void WeatherStation::run()
         if( ret == 0 )
         {
             LOG_INF( "Temp = %.2f °C, Humidity = %.2f %%, Pressure = %.2f hPa, Sea Level Pressure = %.2f hPa\r\n"
-                     "VOC = % d,"
-                     "Nox = % d ",
-                     env_data.temperature, env_data.humidity, env_data.pressure / 100.0f,
-                     env_data.seaLevelPressure / 100.0f, env_data.voc, env_data.nox );
+                     "VOC = %d, VOC Index = %d,"
+                     "Nox = %d, Nox Index = %d",
+                     (double)env_data.temperature, (double)env_data.humidity, (double)env_data.pressure / 100.0,
+                     (double)env_data.seaLevelPressure / 100.0, env_data.voc, env_data.vocIndex, env_data.nox,
+                     env_data.noxIndex );
         }
         else
         {

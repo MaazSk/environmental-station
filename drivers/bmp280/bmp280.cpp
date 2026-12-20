@@ -157,7 +157,7 @@ BMP280::BMP280( const struct device* i2c_device, float altitude )
         : i2c_dev( i2c_device ),
           m_altitude( altitude )
 {
-    LOG_DBG( "Sea level altitude is: %f", m_altitude );
+    LOG_DBG( "Sea level altitude is: %f", (double)m_altitude );
 }
 
 int BMP280::init()
@@ -284,7 +284,7 @@ int BMP280::pressure( float& pressure )
         ( ( (int64_t)m_digP7 ) << bmp280::comp::press::SHIFT_4 );
 
     pressure = (float)p / bmp280::comp::press::DIVISOR;
-    LOG_DBG( "Pressure is: %f", pressure );
+    LOG_DBG( "Pressure is: %f", (double)pressure );
 
     return 0;
 }
@@ -321,7 +321,7 @@ int BMP280::temperature( float& tempera )
 
     LOG_DBG( "adcT = %u", adcT );
     LOG_DBG( "t_fine = %d", m_tFine );
-    LOG_DBG( "Temperature is: %f", tempera );
+    LOG_DBG( "Temperature is: %f", (double)tempera );
     return 0;
 }
 
@@ -366,7 +366,6 @@ int BMP280::calibration()
 }
 int BMP280::configure()
 {
-    int err;
 
     return 0;
 }
@@ -400,7 +399,7 @@ int BMP280::ctrlMeas()
 
 float BMP280::seaLevelPressure( float pressure ) const
 {
-    return pressure * pow( 1.0f - ( m_altitude / 44330.0f ), -5.255f );
+    return pressure * powf( 1.0f - ( m_altitude / 44330.0f ), -5.255f );
 }
 
 float BMP280::altitude() const

@@ -86,11 +86,8 @@ EnvSensorError EnvSensor::read( env_data_t& data )
         LOG_ERR( "Unable to get VOC and Nox values" );
         status = ENV_SENSOR_SGP41_ERROR;
     }
-    int32_t voc_index_value;
-    int32_t nox_index_value;
-    GasIndexAlgorithm_process( &m_vocParams, data.voc, &voc_index_value );
-    GasIndexAlgorithm_process( &m_noxParams, data.nox, &nox_index_value );
-    LOG_INF( "Voc value: %d and Nox value: %d", voc_index_value, nox_index_value );
+    GasIndexAlgorithm_process( &m_vocParams, data.voc, &data.vocIndex );
+    GasIndexAlgorithm_process( &m_noxParams, data.nox, &data.noxIndex );
 
     return status;
 }
