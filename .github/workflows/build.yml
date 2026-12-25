@@ -49,6 +49,12 @@ jobs:
           west init -l weather-station
           west update -o=--depth=1 -n
 
+      # The nRF7002DK build links in Nordic's nRF70 WiFi firmware, which
+      # west keeps out of the source tree and downloads separately.
+      - name: Fetch nRF70 WiFi firmware
+        run: |
+          west blobs fetch nrf_wifi
+
       - name: Show toolchain and Zephyr versions
         run: |
           west --version

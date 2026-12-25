@@ -3,3 +3,5 @@
 license.sh
 .vscode/
 build/
+# Local WiFi credentials, never committed
+wifi_credentials.conf

@@ -21,6 +21,39 @@ config CHECK_I2C_ADDRESS
     help
       Set to "1" if you want to know your device address
 
+if WIFI
+
+config WIFI_STA_SSID
+    string "WiFi network name (SSID)"
+    default ""
+    help
+      Name of the WiFi network to join. Leave empty to skip WiFi.
+      Set it in a git-ignored wifi_credentials.conf, never in prj.conf.
+
+config WIFI_STA_PSK
+    string "WiFi password"
+    default ""
+    help
+      WPA2 password for WIFI_STA_SSID, 8 to 64 characters.
+      Leave empty for an open network.
+      Set it in a git-ignored wifi_credentials.conf, never in prj.conf.
+
+config WIFI_CONNECT_TIMEOUT_SEC
+    int "Seconds to wait for WiFi at startup"
+    default 30
+    help
+      How long init waits for the connection and an IPv4 address before
+      it starts reading sensors. WiFi keeps retrying in the background.
+
+config WIFI_RECONNECT_INTERVAL_SEC
+    int "Seconds between WiFi reconnect attempts"
+    default 10
+    help
+      Delay before trying again after the WiFi link drops or a
+      connection attempt is rejected.
+
+endif # WIFI
+
 
 endmenu
 source "Kconfig.zephyr"

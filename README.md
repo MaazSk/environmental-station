@@ -19,8 +19,9 @@ Sensor wiring is defined per board in [boards/](boards/):
 - [app/](app/) — entry point and `WeatherStation` run loop
 - [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`, `sgp41`)
 - [sensors/](sensors/) — `EnvSensor`, which aggregates all driver readings into one `env_data_t`
-- [interfaces/](interfaces/) — `IEnvSensor` abstraction
-- [models/](models/) — shared data structures (`env_data_t`)
+- [connectivity/](connectivity/) — `WifiConnection`, station-mode WiFi on the nRF7002DK
+- [interfaces/](interfaces/) — `IEnvSensor` and `IWifi` abstractions
+- [models/](models/) — shared data structures (`env_data_t`, `wifi_status_t`)
 
 ## Configuration
 
@@ -30,14 +31,39 @@ Project-specific Kconfig options (see [Kconfig](Kconfig)):
 - `CONFIG_WEATHER_STATION_LOG_LEVEL` — log level for the application (default `3`)
 - `CONFIG_CHECK_I2C_ADDRESS` — set to `1` to scan and log all I2C device addresses found on the bus
 
+WiFi options (nRF7002DK only, see [boards/nrf7002dk_nrf5340_cpuapp.conf](boards/nrf7002dk_nrf5340_cpuapp.conf)):
+
+- `CONFIG_WIFI_STA_SSID` / `CONFIG_WIFI_STA_PSK` — network name and WPA2 password (empty password for an open network)
+- `CONFIG_WIFI_CONNECT_TIMEOUT_SEC` — how long startup waits for WiFi before reading sensors (default `30`)
+- `CONFIG_WIFI_RECONNECT_INTERVAL_SEC` — delay between reconnect attempts after the link drops (default `10`)
+
+## WiFi
+
+On the nRF7002DK the station joins a WiFi network at startup, gets an IPv4 address over DHCP and reconnects if the link drops. Sensor readings carry on even if WiFi is down.
+
+Keep your credentials out of the repo:
+
+```sh
+cp wifi_credentials.conf.example wifi_credentials.conf   # git ignores this file
+# edit wifi_credentials.conf with your SSID and password
+```
+
+The nRF70 radio firmware is downloaded separately, once per workspace:
+
+```sh
+west blobs fetch nrf_wifi
+```
+
 ## Building and flashing
 
 From a Zephyr workspace with this repo as the application directory:
 
 ```sh
-west build -b nrf7002dk/nrf5340/cpuapp .
+west build -b nrf7002dk/nrf5340/cpuapp . -- -DEXTRA_CONF_FILE=wifi_credentials.conf
 west flash
 ```
+
+Without `EXTRA_CONF_FILE` the firmware still builds and reads sensors, and logs that no WiFi SSID is set.
 
 For the nRF9160DK:
 
