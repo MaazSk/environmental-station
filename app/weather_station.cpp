@@ -43,6 +43,13 @@ WeatherStation::WeatherStation()
           m_wifi( m_wifiConnection ),
           m_wifiWasConnected( false )
 #endif
+#if defined( CONFIG_MQTT_LIB )
+          ,
+          m_mqttConnection(),
+          m_mqtt( m_mqttConnection ),
+          m_telemetry( m_mqtt ),
+          m_nextPublishMs( 0 )
+#endif
 {
 }
 
@@ -72,6 +79,12 @@ int WeatherStation::init()
 #if defined( CONFIG_WIFI )
     // WiFi problems are logged but never stop the sensor readings, and vice versa.
     initWifi();
+#endif
+
+#if defined( CONFIG_MQTT_LIB )
+    // MQTT connects in the background once the network is up, so this
+    // never blocks the sensor readings.
+    initMqtt();
 #endif
     return ret;
 }
@@ -116,6 +129,59 @@ void WeatherStation::logWifiChange()
 }
 #endif
 
+#if defined( CONFIG_MQTT_LIB )
+void WeatherStation::initMqtt()
+{
+    int ret = m_telemetry.init();
+    if( ret != 0 )
+    {
+        LOG_ERR( "Unable to set up MQTT topics err: %d", ret );
+        return;
+    }
+
+    ret = m_mqtt.init( m_telemetry.clientId(), m_telemetry.availabilityTopic() );
+    if( ret != 0 )
+    {
+        LOG_ERR( "Unable to initialize MQTT err: %d", ret );
+        return;
+    }
+    LOG_INF( "MQTT telemetry topic: %s", m_telemetry.telemetryTopic() );
+
+    ret = m_mqtt.connect();
+    if( ret != 0 )
+    {
+        LOG_WRN( "MQTT is not started err: %d", ret );
+    }
+}
+
+void WeatherStation::publishTelemetryIfDue( const env_data_t& data )
+{
+    // Stays due while offline, so the first reading after (re)connecting
+    // goes out at once, then every CONFIG_MQTT_PUBLISH_INTERVAL_SEC.
+    const int64_t now = k_uptime_get();
+    if( now < m_nextPublishMs || !m_mqtt.isConnected() )
+    {
+        return;
+    }
+
+    int32_t rssi = 0;
+#if defined( CONFIG_WIFI )
+    wifi_status_t wifiStatus{};
+    if( m_wifi.status( wifiStatus ) == 0 )
+    {
+        rssi = wifiStatus.rssi;
+    }
+#endif
+
+    int ret = m_telemetry.publish( data, rssi );
+    if( ret != 0 )
+    {
+        LOG_WRN( "Unable to publish telemetry err: %d", ret );
+    }
+    m_nextPublishMs = now + static_cast<int64_t>( CONFIG_MQTT_PUBLISH_INTERVAL_SEC ) * MSEC_PER_SEC;
+}
+#endif
+
 void WeatherStation::run()
 {
     env_data_t env_data{};
@@ -130,6 +196,9 @@ void WeatherStation::run()
                      (double)env_data.temperature, (double)env_data.humidity, (double)env_data.pressure / 100.0,
                      (double)env_data.seaLevelPressure / 100.0, env_data.voc, env_data.vocIndex, env_data.nox,
                      env_data.noxIndex );
+#if defined( CONFIG_MQTT_LIB )
+            publishTelemetryIfDue( env_data );
+#endif
         }
         else
         {

@@ -14,3 +14,5 @@ target_sources(app PRIVATE app/main.cpp
                            sensirion_gas_index_algorithm/sensirion_gas_index_algorithm.c)
 
 target_sources_ifdef(CONFIG_WIFI app PRIVATE connectivity/wifi_connection.cpp)
+target_sources_ifdef(CONFIG_MQTT_LIB app PRIVATE connectivity/mqtt_connection.cpp
+                                                 telemetry/telemetry_publisher.cpp)

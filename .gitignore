@@ -5,3 +5,5 @@ license.sh
 build/
 # Local WiFi credentials, never committed
 wifi_credentials.conf
+# Local MQTT broker settings, never committed
+mqtt_credentials.conf

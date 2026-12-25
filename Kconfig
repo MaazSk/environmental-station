@@ -54,6 +54,76 @@ config WIFI_RECONNECT_INTERVAL_SEC
 
 endif # WIFI
 
+if MQTT_LIB
+
+config MQTT_BROKER_HOSTNAME
+    string "MQTT broker host name or IPv4 address"
+    default ""
+    help
+      Your EMQX (or any MQTT 3.1.1) broker, for example
+      "broker.example.com". Leave empty to skip MQTT.
+      Set it in a git-ignored mqtt_credentials.conf, never in prj.conf.
+
+config MQTT_BROKER_PORT
+    int "MQTT broker TCP port"
+    default 1883
+    range 1 65535
+    help
+      Plain-TCP MQTT port of the broker (1883 on EMQX by default).
+
+config MQTT_BROKER_USERNAME
+    string "MQTT username"
+    default ""
+    help
+      Username for the broker's password authentication. Leave empty for
+      a broker that allows anonymous clients.
+      Set it in a git-ignored mqtt_credentials.conf, never in prj.conf.
+
+config MQTT_BROKER_PASSWORD
+    string "MQTT password"
+    default ""
+    help
+      Password for MQTT_BROKER_USERNAME.
+      Set it in a git-ignored mqtt_credentials.conf, never in prj.conf.
+
+config MQTT_TOPIC_ROOT
+    string "First level(s) of every MQTT topic"
+    default "envstation"
+    help
+      Readings go to <root>/<device id>/telemetry and the online/offline
+      state to <root>/<device id>/availability. May contain '/', for
+      example "home/envstation", but not the wildcards + or #.
+
+config MQTT_DEVICE_ID
+    string "Device id used in MQTT topics and the client id"
+    default ""
+    help
+      Leave empty to use the WiFi MAC address as 12 lowercase hex digits,
+      which is unique per board. Set it only to give a board a friendlier
+      name; it must then be unique on the broker and must not contain
+      /, + or #.
+
+config MQTT_PUBLISH_INTERVAL_SEC
+    int "Seconds between sensor readings published over MQTT"
+    default 60
+    range 5 86400
+
+config MQTT_RECONNECT_INTERVAL_SEC
+    int "Seconds between MQTT reconnect attempts"
+    default 10
+    range 1 3600
+    help
+      Delay before connecting again after the broker connection fails or
+      drops.
+
+config MQTT_THREAD_STACK_SIZE
+    int "Stack size of the MQTT connection thread"
+    default 3072
+    help
+      The thread resolves the broker name and runs the MQTT connection.
+
+endif # MQTT_LIB
+
 
 endmenu
 source "Kconfig.zephyr"
