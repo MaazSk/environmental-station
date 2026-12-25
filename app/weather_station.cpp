@@ -66,14 +66,14 @@ int WeatherStation::init()
     int ret = m_envSensor.init();
     if( ret != 0 )
     {
-        return ret;
+        LOG_WRN( "Environmental sensors failed to initialize, continuing without them err: %d", ret );
     }
 
 #if defined( CONFIG_WIFI )
-    // WiFi problems are logged but never stop the sensor readings.
+    // WiFi problems are logged but never stop the sensor readings, and vice versa.
     initWifi();
 #endif
-    return 0;
+    return ret;
 }
 
 #if defined( CONFIG_WIFI )

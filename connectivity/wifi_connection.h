@@ -72,6 +72,7 @@ class WifiConnection final : public IWifi
     };
 
     int requestConnect();
+    void disablePowerSave();
     void onWifiEvent( uint64_t mgmtEvent, const void* info, size_t infoLength );
     void onIpv4Event( uint64_t mgmtEvent );
     void scheduleReconnect();

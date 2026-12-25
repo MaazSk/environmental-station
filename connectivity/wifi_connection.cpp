@@ -224,6 +224,25 @@ int WifiConnection::requestConnect()
     return WIFI_CONNECTION_OK;
 }
 
+void WifiConnection::disablePowerSave()
+{
+    // This station is mains-powered, so 802.11 power save buys nothing and
+    // costs reliability: the nRF70 drops into power save almost immediately
+    // when idle (CONFIG_NRF70_RPU_PS_IDLE_TIMEOUT_MS) and then depends on
+    // PS-Poll to fetch frames buffered at the AP. Some AP firmware handles
+    // that poorly and eventually drops the association, which shows up as
+    // "WiFi disconnected reason: 1" (unspecified) or "reason: 3" (AP
+    // leaving) with no actual signal problem. Disabling power save avoids
+    // that failure mode entirely.
+    struct wifi_ps_params params = {};
+    params.enabled = WIFI_PS_DISABLED;
+    int ret = net_mgmt( NET_REQUEST_WIFI_PS, m_iface, &params, sizeof( params ) );
+    if( ret != 0 )
+    {
+        LOG_WRN( "Unable to disable WiFi power save err: %d", ret );
+    }
+}
+
 void WifiConnection::onWifiEvent( uint64_t mgmtEvent, const void* info, size_t infoLength )
 {
     int result = 0;
@@ -246,6 +265,7 @@ void WifiConnection::onWifiEvent( uint64_t mgmtEvent, const void* info, size_t i
         {
             LOG_INF( "WiFi connected, waiting for an IPv4 address" );
             atomic_set_bit( &m_flags, FLAG_CONNECTED );
+            disablePowerSave();
         }
         break;
 
