@@ -62,14 +62,29 @@ config MQTT_BROKER_HOSTNAME
     help
       Your EMQX (or any MQTT 3.1.1) broker, for example
       "broker.example.com". Leave empty to skip MQTT.
+      With TLS it must be the name in the broker's certificate, not an
+      IP address.
       Set it in a git-ignored mqtt_credentials.conf, never in prj.conf.
 
 config MQTT_BROKER_PORT
-    int "MQTT broker TCP port"
+    int "MQTT broker port"
+    default 8883 if MQTT_LIB_TLS
     default 1883
     range 1 65535
     help
-      Plain-TCP MQTT port of the broker (1883 on EMQX by default).
+      Broker port: 8883 for MQTT over TLS, 1883 for plain TCP (the EMQX
+      defaults).
+
+config MQTT_BROKER_CA_CERT_FILE
+    string "PEM file with the CA certificate(s) for the broker"
+    default "certs/mqtt_ca.pem"
+    depends on MQTT_LIB_TLS
+    help
+      The broker's TLS certificate must be signed by one of these CAs and
+      match MQTT_BROKER_HOSTNAME, or the station refuses to connect. A
+      relative path is relative to the application directory. The default
+      file covers EMQX Cloud Serverless and broker.emqx.io; for a
+      self-hosted broker point this at the CA that signed its certificate.
 
 config MQTT_BROKER_USERNAME
     string "MQTT username"
@@ -118,9 +133,11 @@ config MQTT_RECONNECT_INTERVAL_SEC
 
 config MQTT_THREAD_STACK_SIZE
     int "Stack size of the MQTT connection thread"
+    default 8192 if MQTT_LIB_TLS
     default 3072
     help
-      The thread resolves the broker name and runs the MQTT connection.
+      The thread resolves the broker name and runs the MQTT connection,
+      including the TLS handshake and certificate checks.
 
 endif # MQTT_LIB
 

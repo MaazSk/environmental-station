@@ -30,6 +30,10 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/socket.h>
 
+#if defined( CONFIG_MQTT_LIB_TLS )
+#include <zephyr/net/tls_credentials.h>
+#endif
+
 LOG_MODULE_REGISTER( mqtt_connection, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 // Broker settings come from Kconfig, normally a git-ignored
@@ -50,6 +54,18 @@ static constexpr int64_t kConnackTimeoutMs = 10 * MSEC_PER_SEC;
 static constexpr int kPollSliceMs = MSEC_PER_SEC;
 
 static constexpr int kWorkerPriority = K_PRIO_PREEMPT( 7 );
+
+#if defined( CONFIG_MQTT_LIB_TLS )
+// CA certificate(s) from CONFIG_MQTT_BROKER_CA_CERT_FILE, embedded at build
+// time. Mbed TLS parses PEM only with a terminating NUL, counted in the size.
+static const unsigned char kCaCertificate[] = {
+#include "mqtt_ca_certificate.inc"
+    0x00
+};
+
+// Tag under which the CA is registered with Zephyr's TLS credential store.
+static const sec_tag_t kSecTags[] = { 0x4d515454 }; // "MQTT"
+#endif
 
 K_THREAD_STACK_DEFINE( s_mqttWorkerStack, CONFIG_MQTT_THREAD_STACK_SIZE );
 
@@ -104,7 +120,6 @@ int MqttConnection::init( const char* clientId, const char* availabilityTopic )
     m_client.client_id.utf8 = reinterpret_cast<const uint8_t*>( clientId );
     m_client.client_id.size = strlen( clientId );
     m_client.protocol_version = MQTT_VERSION_3_1_1;
-    m_client.transport.type = MQTT_TRANSPORT_NON_SECURE;
     // The station only publishes, so there is no session state worth keeping.
     m_client.clean_session = 1U;
 
@@ -136,6 +151,12 @@ int MqttConnection::init( const char* clientId, const char* availabilityTopic )
     m_client.rx_buf_size = sizeof( m_rxBuffer );
     m_client.tx_buf = m_txBuffer;
     m_client.tx_buf_size = sizeof( m_txBuffer );
+
+    int ret = setupTransport();
+    if( ret != MQTT_CONNECTION_OK )
+    {
+        return ret;
+    }
 
     k_sem_init( &m_wakeSem, 0, 1 );
     k_thread_create( &m_thread, s_mqttWorkerStack, K_THREAD_STACK_SIZEOF( s_mqttWorkerStack ), workerEntry, this,
@@ -243,6 +264,42 @@ void MqttConnection::runWorker()
     }
 }
 
+int MqttConnection::setupTransport()
+{
+#if defined( CONFIG_MQTT_LIB_TLS )
+    int ret = tls_credential_add( kSecTags[0], TLS_CREDENTIAL_CA_CERTIFICATE, kCaCertificate, sizeof( kCaCertificate ) );
+    if( ret != 0 && ret != -EEXIST )
+    {
+        LOG_ERR( "Unable to load the MQTT broker CA certificate err: %d", ret );
+        return MQTT_CONNECTION_TLS_SETUP_FAILED;
+    }
+
+    m_client.transport.type = MQTT_TRANSPORT_SECURE;
+    struct mqtt_sec_config& tls = m_client.transport.tls.config;
+    // Refuse any broker whose certificate isn't signed by our CA or doesn't
+    // match CONFIG_MQTT_BROKER_HOSTNAME, so the password only ever goes to
+    // the real broker. The host name is also sent as SNI.
+    tls.peer_verify = ZSOCK_TLS_PEER_VERIFY_REQUIRED;
+    tls.cipher_list = nullptr;
+    tls.cipher_count = 0;
+    tls.sec_tag_list = kSecTags;
+    tls.sec_tag_count = ARRAY_SIZE( kSecTags );
+    tls.hostname = CONFIG_MQTT_BROKER_HOSTNAME;
+#else
+    m_client.transport.type = MQTT_TRANSPORT_NON_SECURE;
+#endif
+    return MQTT_CONNECTION_OK;
+}
+
+int MqttConnection::socketFd() const
+{
+#if defined( CONFIG_MQTT_LIB_TLS )
+    return m_client.transport.tls.sock;
+#else
+    return m_client.transport.tcp.sock;
+#endif
+}
+
 bool MqttConnection::networkReady() const
 {
     struct net_if* iface = net_if_get_default();
@@ -286,7 +343,8 @@ int MqttConnection::openSession()
     char address[NET_IPV4_ADDR_LEN] = { 0 };
     net_addr_ntop( NET_AF_INET, &reinterpret_cast<struct net_sockaddr_in*>( &m_broker )->sin_addr, address,
                    sizeof( address ) );
-    LOG_INF( "Connecting to MQTT broker %s (%s:%d)", CONFIG_MQTT_BROKER_HOSTNAME, address, CONFIG_MQTT_BROKER_PORT );
+    LOG_INF( "Connecting to MQTT broker %s (%s:%d%s)", CONFIG_MQTT_BROKER_HOSTNAME, address, CONFIG_MQTT_BROKER_PORT,
+             IS_ENABLED( CONFIG_MQTT_LIB_TLS ) ? ", TLS" : "" );
 
     atomic_clear_bit( &m_flags, FLAG_CONNACK_RECEIVED );
     atomic_clear_bit( &m_flags, FLAG_CONNECTED );
@@ -404,7 +462,7 @@ void MqttConnection::closeSession( bool graceful )
 int MqttConnection::pollSocket( int timeoutMs )
 {
     struct zsock_pollfd fd = {};
-    fd.fd = m_client.transport.tcp.sock;
+    fd.fd = socketFd();
     fd.events = ZSOCK_POLLIN;
 
     int ret = zsock_poll( &fd, 1, timeoutMs );

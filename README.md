@@ -40,7 +40,8 @@ WiFi options (nRF7002DK only, see [boards/nrf7002dk_nrf5340_cpuapp.conf](boards/
 
 MQTT options (nRF7002DK only):
 
-- `CONFIG_MQTT_BROKER_HOSTNAME` / `CONFIG_MQTT_BROKER_PORT` — broker host name or IPv4 address, and its plain-TCP port (default `1883`)
+- `CONFIG_MQTT_BROKER_HOSTNAME` / `CONFIG_MQTT_BROKER_PORT` — broker host name (must match its TLS certificate) and port (default `8883`, MQTT over TLS)
+- `CONFIG_MQTT_BROKER_CA_CERT_FILE` — PEM file with the CA certificate(s) the broker's certificate must chain to (default [`certs/mqtt_ca.pem`](certs/mqtt_ca.pem))
 - `CONFIG_MQTT_BROKER_USERNAME` / `CONFIG_MQTT_BROKER_PASSWORD` — login for the broker's password authentication
 - `CONFIG_MQTT_TOPIC_ROOT` — first level(s) of every topic (default `envstation`)
 - `CONFIG_MQTT_DEVICE_ID` — device id in topics and the client id; empty uses the WiFi MAC address (default empty)
@@ -60,7 +61,7 @@ cp wifi_credentials.conf.example wifi_credentials.conf   # git ignores this file
 
 ## MQTT
 
-Once WiFi is up, the station connects to your MQTT broker (EMQX or any MQTT 3.1.1 broker) with a username and password, publishes the latest reading right away and then every minute, and reconnects by itself if the broker or WiFi drops. Sensor readings carry on even if MQTT is down.
+Once WiFi is up, the station connects to your MQTT broker (EMQX or any MQTT 3.1.1 broker) over TLS on port 8883 with a username and password, publishes the latest reading right away and then every minute, and reconnects by itself if the broker or WiFi drops. Sensor readings carry on even if MQTT is down.
 
 ### Topics
 
@@ -104,7 +105,11 @@ cp mqtt_credentials.conf.example mqtt_credentials.conf   # git ignores this file
 # edit mqtt_credentials.conf with your broker host, username and password
 ```
 
-The connection is plain TCP, so the password travels unencrypted: use it with a broker on your own network, or a TCP listener you trust. EMQX Cloud's Serverless plan only accepts TLS (port 8883), which this firmware doesn't do yet.
+### TLS
+
+The connection is TLS 1.2. The station checks that the broker's certificate is signed by a CA in [`certs/mqtt_ca.pem`](certs/mqtt_ca.pem) and that it matches `CONFIG_MQTT_BROKER_HOSTNAME`, and refuses to connect otherwise, so the password only ever goes to your broker. Use the broker's DNS name, not its IP address.
+
+`certs/mqtt_ca.pem` holds DigiCert Global Root CA (EMQX Cloud Serverless) and DigiCert Global Root G2 (`broker.emqx.io`). For a self-hosted EMQX with its own certificate, put the CA that signed it in a PEM file and set `CONFIG_MQTT_BROKER_CA_CERT_FILE` to its path. The board has no clock, so certificate expiry dates aren't checked.
 
 ## WiFi firmware
 

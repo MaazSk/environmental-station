@@ -16,3 +16,15 @@ target_sources(app PRIVATE app/main.cpp
 target_sources_ifdef(CONFIG_WIFI app PRIVATE connectivity/wifi_connection.cpp)
 target_sources_ifdef(CONFIG_MQTT_LIB app PRIVATE connectivity/mqtt_connection.cpp
                                                  telemetry/telemetry_publisher.cpp)
+
+# Embed the MQTT broker's CA certificate(s) so the firmware can check the
+# broker's TLS certificate.
+if(CONFIG_MQTT_LIB_TLS)
+  get_filename_component(mqtt_ca_file "${CONFIG_MQTT_BROKER_CA_CERT_FILE}" ABSOLUTE
+                         BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+  if(NOT EXISTS ${mqtt_ca_file})
+    message(FATAL_ERROR "CONFIG_MQTT_BROKER_CA_CERT_FILE not found: ${mqtt_ca_file}")
+  endif()
+  generate_inc_file_for_target(app ${mqtt_ca_file}
+                               ${ZEPHYR_BINARY_DIR}/include/generated/mqtt_ca_certificate.inc)
+endif()

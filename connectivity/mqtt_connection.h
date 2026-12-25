@@ -43,12 +43,16 @@ enum MqttConnectionError
     MQTT_CONNECTION_TIMEOUT = -7,
     MQTT_CONNECTION_PUBLISH_FAILED = -8,
     MQTT_CONNECTION_INVALID_ARGUMENT = -9,
+    MQTT_CONNECTION_TLS_SETUP_FAILED = -10,
 };
 
 /*
- * MQTT 3.1.1 client over plain TCP, built on Zephyr's MQTT library.
- * The broker, username and password come from Kconfig (normally a
- * git-ignored mqtt_credentials.conf). A background thread waits for an
+ * MQTT 3.1.1 client built on Zephyr's MQTT library. With
+ * CONFIG_MQTT_LIB_TLS it connects over TLS and checks the broker's
+ * certificate against CONFIG_MQTT_BROKER_CA_CERT_FILE and its host name;
+ * otherwise it uses plain TCP. The broker, username and password come
+ * from Kconfig (normally a git-ignored mqtt_credentials.conf). A
+ * background thread waits for an
  * IPv4 address, resolves the broker, connects, answers keepalives and
  * reconnects every CONFIG_MQTT_RECONNECT_INTERVAL_SEC seconds after a
  * failure, so callers only ever call publish(). publish() is safe to call
@@ -78,7 +82,9 @@ class MqttConnection final : public IMqttClient
 
     void runWorker();
     bool networkReady() const;
+    int setupTransport();
     int resolveBroker();
+    int socketFd() const;
     int openSession();
     void serviceSession();
     void closeSession( bool graceful );
