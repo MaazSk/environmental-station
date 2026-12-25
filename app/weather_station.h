@@ -27,6 +27,10 @@
 
 #include "../sensors/env_sensor.h"
 
+#if defined( CONFIG_WIFI )
+#include "../connectivity/wifi_connection.h"
+#endif
+
 class WeatherStation final
 {
   public:
@@ -36,5 +40,15 @@ class WeatherStation final
     void run();
 
   private:
+#if defined( CONFIG_WIFI )
+    void initWifi();
+    void logWifiChange();
+#endif
+
     EnvSensor m_envSensor;
+#if defined( CONFIG_WIFI )
+    WifiConnection m_wifiConnection;
+    IWifi& m_wifi;
+    bool m_wifiWasConnected;
+#endif
 };

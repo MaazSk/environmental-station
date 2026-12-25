@@ -37,6 +37,12 @@ const struct device* wsI2cDevice = DEVICE_DT_GET( DT_ALIAS( env_i2c ) );
 
 WeatherStation::WeatherStation()
         : m_envSensor( wsI2cDevice )
+#if defined( CONFIG_WIFI )
+          ,
+          m_wifiConnection(),
+          m_wifi( m_wifiConnection ),
+          m_wifiWasConnected( false )
+#endif
 {
 }
 
@@ -57,8 +63,58 @@ int WeatherStation::init()
     }
 #endif
     LOG_DBG( "Device is ready to use" );
-    return m_envSensor.init();
+    int ret = m_envSensor.init();
+    if( ret != 0 )
+    {
+        return ret;
+    }
+
+#if defined( CONFIG_WIFI )
+    // WiFi problems are logged but never stop the sensor readings.
+    initWifi();
+#endif
+    return 0;
 }
+
+#if defined( CONFIG_WIFI )
+void WeatherStation::initWifi()
+{
+    int ret = m_wifi.init();
+    if( ret != 0 )
+    {
+        LOG_ERR( "Unable to initialize WiFi err: %d", ret );
+        return;
+    }
+
+    ret = m_wifi.connect();
+    if( ret != 0 )
+    {
+        LOG_WRN( "WiFi is not connected yet err: %d", ret );
+    }
+    logWifiChange();
+}
+
+void WeatherStation::logWifiChange()
+{
+    bool connected = m_wifi.isConnected();
+    if( connected == m_wifiWasConnected )
+    {
+        return;
+    }
+    m_wifiWasConnected = connected;
+
+    if( connected )
+    {
+        wifi_status_t status{};
+        m_wifi.status( status );
+        LOG_INF( "WiFi up, IP = %s, RSSI = %d dBm", status.ipv4, status.rssi );
+    }
+    else
+    {
+        LOG_WRN( "WiFi down" );
+    }
+}
+#endif
 
 void WeatherStation::run()
 {
@@ -79,6 +135,10 @@ void WeatherStation::run()
         {
             LOG_ERR( "Unable to read environmental data err: %d", ret );
         }
+
+#if defined( CONFIG_WIFI )
+        logWifiChange();
+#endif
 
         k_msleep( 1000 );
     }

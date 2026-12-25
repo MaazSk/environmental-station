@@ -12,3 +12,5 @@ target_sources(app PRIVATE app/main.cpp
                            sensors/env_sensor.cpp
                            drivers/bmp280/bmp280.cpp
                            sensirion_gas_index_algorithm/sensirion_gas_index_algorithm.c)
+
+target_sources_ifdef(CONFIG_WIFI app PRIVATE connectivity/wifi_connection.cpp)
