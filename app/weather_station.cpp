@@ -158,8 +158,15 @@ void WeatherStation::publishTelemetryIfDue( const env_data_t& data )
 {
     // Stays due while offline, so the first reading after (re)connecting
     // goes out at once, then every CONFIG_MQTT_PUBLISH_INTERVAL_SEC.
+    if( !m_mqtt.isConnected() )
+    {
+        // A reading sent just before the connection dropped may never have
+        // reached the broker, so send a fresh one as soon as it's back.
+        m_nextPublishMs = 0;
+        return;
+    }
     const int64_t now = k_uptime_get();
-    if( now < m_nextPublishMs || !m_mqtt.isConnected() )
+    if( now < m_nextPublishMs )
     {
         return;
     }
@@ -196,14 +203,20 @@ void WeatherStation::run()
                      (double)env_data.temperature, (double)env_data.humidity, (double)env_data.pressure / 100.0,
                      (double)env_data.seaLevelPressure / 100.0, env_data.voc, env_data.vocIndex, env_data.nox,
                      env_data.noxIndex );
-#if defined( CONFIG_MQTT_LIB )
-            publishTelemetryIfDue( env_data );
-#endif
         }
         else
         {
             LOG_ERR( "Unable to read environmental data err: %d", ret );
         }
+
+#if defined( CONFIG_MQTT_LIB )
+        // Publish whatever the working sensors read; a failed sensor's
+        // fields go out as null instead of holding back the whole reading.
+        if( env_data.temperatureHumidityValid || env_data.pressureValid || env_data.gasValid )
+        {
+            publishTelemetryIfDue( env_data );
+        }
+#endif
 
 #if defined( CONFIG_WIFI )
         logWifiChange();

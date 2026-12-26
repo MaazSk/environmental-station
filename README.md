@@ -61,7 +61,7 @@ cp wifi_credentials.conf.example wifi_credentials.conf   # git ignores this file
 
 ## MQTT
 
-Once WiFi is up, the station connects to your MQTT broker (EMQX or any MQTT 3.1.1 broker) over TLS on port 8883 with a username and password, publishes the latest reading right away and then every minute, and reconnects by itself if the broker or WiFi drops. Sensor readings carry on even if MQTT is down.
+Once WiFi is up, the station connects to your MQTT broker (EMQX or any MQTT 3.1.1 broker) over TLS on port 8883 with a username and password, publishes the latest reading right away and then every minute, and reconnects by itself if the broker or WiFi drops. It drops the connection within about a second of losing WiFi, or 15 seconds after the broker stops acknowledging readings, and sends a fresh reading as soon as it reconnects. Sensor readings carry on even if MQTT is down.
 
 ### Topics
 
@@ -94,7 +94,7 @@ To watch every station: `mosquitto_sub -h <broker> -u <user> -P <password> -t 'e
 }
 ```
 
-(sent on one line). `uptime_s` is seconds since boot, since the board has no real-time clock; the broker's receive time can serve as the timestamp. `voc_raw` and `nox_raw` are the SGP41's raw signals behind the indexes, and `rssi_dbm` is the WiFi signal strength.
+(sent on one line). `uptime_s` is seconds since boot, since the board has no real-time clock; the broker's receive time can serve as the timestamp. `voc_raw` and `nox_raw` are the SGP41's raw signals behind the indexes, and `rssi_dbm` is the WiFi signal strength. If a sensor fails a read, its fields are `null` (SHT40: temperature and humidity; BMP280: both pressures; SGP41: the four VOC and NOx fields) and the rest of the reading is still sent.
 
 ### Broker settings
 

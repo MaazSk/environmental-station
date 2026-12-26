@@ -55,7 +55,10 @@ enum MqttConnectionError
  * background thread waits for an
  * IPv4 address, resolves the broker, connects, answers keepalives and
  * reconnects every CONFIG_MQTT_RECONNECT_INTERVAL_SEC seconds after a
- * failure, so callers only ever call publish(). publish() is safe to call
+ * failure, so callers only ever call publish(). The session is dropped
+ * within about a second of the network going down, and whenever the broker
+ * leaves a QoS 1 message unacknowledged for too long, so isConnected()
+ * doesn't stay true over a dead link. publish() is safe to call
  * from any thread. Only one instance may exist, because Zephyr's MQTT
  * event callback is a plain C function.
  */
@@ -89,6 +92,9 @@ class MqttConnection final : public IMqttClient
     void serviceSession();
     void closeSession( bool graceful );
     int pollSocket( int timeoutMs );
+    void trackPendingAck( uint16_t messageId );
+    void clearPendingAck( uint16_t messageId );
+    bool pendingAckOverdue();
     void onMqttEvent( const struct mqtt_evt& evt );
 
     static void workerEntry( void* self, void* unused1, void* unused2 );
@@ -109,4 +115,9 @@ class MqttConnection final : public IMqttClient
     struct k_sem m_wakeSem;
     atomic_t m_flags;
     atomic_t m_messageId;
+    // Oldest QoS 1 message still waiting for the broker's PUBACK (0 = none)
+    // and when it was sent, guarded by m_ackLock.
+    struct k_spinlock m_ackLock;
+    uint16_t m_pendingAckId;
+    int64_t m_pendingAckSinceMs;
 };

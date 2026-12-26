@@ -50,8 +50,13 @@ static constexpr char kOffline[] = "offline";
 
 // How long to wait for the broker to accept the connection (CONNACK).
 static constexpr int64_t kConnackTimeoutMs = 10 * MSEC_PER_SEC;
-// Longest single wait on the socket, so disconnect() is noticed quickly.
+// Longest single wait on the socket, so disconnect() and a lost network are
+// noticed quickly.
 static constexpr int kPollSliceMs = MSEC_PER_SEC;
+// How long the broker may take to acknowledge a QoS 1 message before the
+// connection is treated as dead. Keepalive pings alone take up to two
+// keepalive periods to notice that.
+static constexpr int64_t kPubackTimeoutMs = 15 * MSEC_PER_SEC;
 
 static constexpr int kWorkerPriority = K_PRIO_PREEMPT( 7 );
 
@@ -84,7 +89,10 @@ MqttConnection::MqttConnection()
           m_thread{},
           m_wakeSem{},
           m_flags( ATOMIC_INIT( 0 ) ),
-          m_messageId( ATOMIC_INIT( 0 ) )
+          m_messageId( ATOMIC_INIT( 0 ) ),
+          m_ackLock{},
+          m_pendingAckId( 0 ),
+          m_pendingAckSinceMs( 0 )
 {
     __ASSERT( s_instance == nullptr, "Only one MqttConnection may exist" );
     s_instance = this;
@@ -225,11 +233,20 @@ int MqttConnection::publish( const char* topic, const char* payload, size_t leng
     param.dup_flag = 0U;
     param.retain_flag = retain ? 1U : 0U;
 
+    // Start timing before sending, so a quick PUBACK can't arrive first.
+    if( qos == MqttQos::AT_LEAST_ONCE )
+    {
+        trackPendingAck( param.message_id );
+    }
     // Zephyr's MQTT library locks the client internally, so this is safe
     // while the worker thread is reading from the socket.
     int ret = mqtt_publish( &m_client, &param );
     if( ret != 0 )
     {
+        if( qos == MqttQos::AT_LEAST_ONCE )
+        {
+            clearPendingAck( param.message_id );
+        }
         LOG_WRN( "MQTT publish to %s failed err: %d", topic, ret );
         return MQTT_CONNECTION_PUBLISH_FAILED;
     }
@@ -348,6 +365,8 @@ int MqttConnection::openSession()
 
     atomic_clear_bit( &m_flags, FLAG_CONNACK_RECEIVED );
     atomic_clear_bit( &m_flags, FLAG_CONNECTED );
+    // Anything unacknowledged belonged to the previous session.
+    clearPendingAck( 0 );
 
     ret = mqtt_connect( &m_client );
     if( ret != 0 )
@@ -397,6 +416,24 @@ void MqttConnection::serviceSession()
 {
     while( isConnected() && atomic_test_bit( &m_flags, FLAG_WANTED ) )
     {
+        // When WiFi drops, the TCP connection can look alive for minutes.
+        // Drop the session at once instead, so publish() fails fast rather
+        // than handing readings to a dead socket, and reconnect once the
+        // network is back.
+        if( !networkReady() )
+        {
+            LOG_WRN( "Network lost, closing the MQTT connection" );
+            closeSession( false );
+            return;
+        }
+        if( pendingAckOverdue() )
+        {
+            LOG_WRN( "MQTT broker did not acknowledge a message within %d s",
+                     static_cast<int>( kPubackTimeoutMs / MSEC_PER_SEC ) );
+            closeSession( false );
+            return;
+        }
+
         int timeoutMs = mqtt_keepalive_time_left( &m_client );
         if( timeoutMs < 0 || timeoutMs > kPollSliceMs )
         {
@@ -483,6 +520,38 @@ int MqttConnection::pollSocket( int timeoutMs )
     return -ENOTCONN;
 }
 
+void MqttConnection::trackPendingAck( uint16_t messageId )
+{
+    // Only the oldest outstanding message is timed; that is enough to tell
+    // whether the broker is still answering.
+    k_spinlock_key_t key = k_spin_lock( &m_ackLock );
+    if( m_pendingAckId == 0 )
+    {
+        m_pendingAckId = messageId;
+        m_pendingAckSinceMs = k_uptime_get();
+    }
+    k_spin_unlock( &m_ackLock, key );
+}
+
+void MqttConnection::clearPendingAck( uint16_t messageId )
+{
+    // messageId 0 clears whatever is pending.
+    k_spinlock_key_t key = k_spin_lock( &m_ackLock );
+    if( messageId == 0 || messageId == m_pendingAckId )
+    {
+        m_pendingAckId = 0;
+    }
+    k_spin_unlock( &m_ackLock, key );
+}
+
+bool MqttConnection::pendingAckOverdue()
+{
+    k_spinlock_key_t key = k_spin_lock( &m_ackLock );
+    const bool overdue = m_pendingAckId != 0 && ( k_uptime_get() - m_pendingAckSinceMs ) > kPubackTimeoutMs;
+    k_spin_unlock( &m_ackLock, key );
+    return overdue;
+}
+
 void MqttConnection::onMqttEvent( const struct mqtt_evt& evt )
 {
     switch( evt.type )
@@ -509,6 +578,7 @@ void MqttConnection::onMqttEvent( const struct mqtt_evt& evt )
         break;
 
     case MQTT_EVT_PUBACK:
+        clearPendingAck( evt.param.puback.message_id );
         if( evt.result != 0 )
         {
             LOG_WRN( "MQTT broker rejected message %u err: %d", evt.param.puback.message_id, evt.result );
