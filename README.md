@@ -18,7 +18,7 @@ Sensor wiring is defined per board in [boards/](boards/):
 ## Project layout
 
 - [app/](app/) — entry point and `WeatherStation` run loop
-- [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`, `sgp41`) and `max7219`, which maps a strip of MAX7219 modules onto Zephyr's display driver
+- [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`, `sgp41`) and `max7219`, an SPI driver for a strip of chained MAX7219 modules
 - [display/](display/) — `TextScroller` (scrolls text on the LED matrix from its own thread), `EnvDisplay` (turns readings into that text) and the matrix font
 - [sensors/](sensors/) — `EnvSensor`, which aggregates all driver readings into one `env_data_t`
 - [connectivity/](connectivity/) — `WifiConnection` (station-mode WiFi) and `MqttConnection` (MQTT client) on the nRF7002DK
@@ -67,7 +67,7 @@ A MAX7219 4-in-1 module (four chained 8x8 modules, 32x8 LEDs) shows the readings
 
 The pressure is the sea level pressure. The air quality word comes from the SGP41's VOC index: up to 150 is GOOD, up to 250 FAIR, up to 400 POOR, above that BAD. For about the first minute after power up the gas index algorithm is still learning, and the display says AIR WARMING UP. A sensor that fails a read is left out of that round, and new readings are picked up between rounds, so text never jumps mid-scroll. ENVIRONMENTAL STATION scrolls until the first reading.
 
-It uses Zephyr's own `maxim,max7219` display driver. `Max7219Matrix` maps the strip's columns onto it, assuming the common 4-in-1 (FC-16 style) module, where the block next to DIN is the rightmost one. If the text comes out upside down, set `CONFIG_LED_MATRIX_ROTATE_180=y`.
+`Max7219Matrix` drives the chips itself over SPI (500 kHz), using the `maxim,max7219` devicetree node for the module count and brightness. It assumes the common 4-in-1 (FC-16 style) module, where the block next to DIN is the rightmost one. A MAX7219 starts up dark and forgets its setup whenever it loses power, so the driver sends the setup again every 2 seconds: a display on its own 5 V supply lights up even if it is switched on after the board. If the text comes out upside down, set `CONFIG_LED_MATRIX_ROTATE_180=y`.
 
 ### Wiring
 

@@ -145,12 +145,14 @@ endif # MQTT_LIB
 config LED_MATRIX
     bool "Show readings on a MAX7219 LED matrix"
     default y
-    depends on MAX7219
+    depends on DT_HAS_MAXIM_MAX7219_ENABLED
+    select SPI
     help
       Scrolls the latest readings across a strip of MAX7219 8x8 LED
       modules, such as the 4-in-1 32x8 module. On by default when the
       board's devicetree has an env-display alias to a "maxim,max7219"
-      node (see boards/) and CONFIG_DISPLAY is enabled.
+      node (see boards/). The app drives the chips itself over SPI, so
+      leave Zephyr's own MAX7219 display driver (CONFIG_DISPLAY) off.
 
 if LED_MATRIX
 

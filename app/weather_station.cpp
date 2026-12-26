@@ -36,7 +36,13 @@ LOG_MODULE_REGISTER( weather_station, CONFIG_WEATHER_STATION_LOG_LEVEL );
 const struct device* wsI2cDevice = DEVICE_DT_GET( DT_ALIAS( env_i2c ) );
 
 #if defined( CONFIG_LED_MATRIX )
-const struct device* wsDisplayDevice = DEVICE_DT_GET( DT_ALIAS( env_display ) );
+#define WS_DISPLAY_NODE DT_ALIAS( env_display )
+// The MAX7219 reads each command as an address byte then a value byte,
+// most significant bit first, on the rising clock edge (SPI mode 0).
+static const struct spi_dt_spec wsDisplaySpi =
+    SPI_DT_SPEC_GET( WS_DISPLAY_NODE, SPI_OP_MODE_MASTER | SPI_WORD_SET( 8 ) | SPI_TRANSFER_MSB );
+static constexpr uint8_t kDisplayModules = DT_PROP( WS_DISPLAY_NODE, num_cascading );
+static constexpr uint8_t kDisplayIntensity = DT_PROP( WS_DISPLAY_NODE, intensity );
 #endif
 
 #if defined( CONFIG_MQTT_LIB )
@@ -63,7 +69,7 @@ WeatherStation::WeatherStation()
 #endif
 #if defined( CONFIG_LED_MATRIX )
           ,
-          m_max7219Matrix( wsDisplayDevice ),
+          m_max7219Matrix( wsDisplaySpi, kDisplayModules, kDisplayIntensity ),
           m_ledMatrix( m_max7219Matrix ),
           m_textScroller( m_ledMatrix ),
           m_envDisplay( m_textScroller ),

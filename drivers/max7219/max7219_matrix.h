@@ -26,7 +26,7 @@
 
 #include "../../interfaces/imatrix_display.h"
 
-#include <zephyr/device.h>
+#include <zephyr/drivers/spi.h>
 
 enum Max7219MatrixError
 {
@@ -36,14 +36,18 @@ enum Max7219MatrixError
     MAX7219_MATRIX_WRITE_FAILED = -3,
 };
 
-// A strip of MAX7219 8x8 modules chained side by side, such as the common
-// 4-in-1 32x8 module. Drives Zephyr's "maxim,max7219" display driver, which
-// sees the chain as one display 8 pixels wide and 8 x num-cascading pixels
-// tall, and maps this strip's columns and rows onto it.
+// A strip of MAX7219 8x8 modules chained side by side on one SPI chip
+// select, such as the common 4-in-1 32x8 module.
+//
+// Each MAX7219 starts up dark (in shutdown) and forgets its setup whenever
+// it loses power, so the setup is sent again every few seconds. That way a
+// display powered from its own supply lights up even if it comes on after
+// the board, or after a glitch on the wires.
 class Max7219Matrix final : public IMatrixDisplay
 {
   public:
-    explicit Max7219Matrix( const struct device* display );
+    // modules: number of chained MAX7219s; intensity: brightness 0 to 15.
+    Max7219Matrix( const struct spi_dt_spec& spi, uint8_t modules, uint8_t intensity );
     ~Max7219Matrix() override = default;
 
     int init() override;
@@ -51,10 +55,19 @@ class Max7219Matrix final : public IMatrixDisplay
     int show( const matrix_frame_t& frame ) override;
 
   private:
-    const struct device* m_display;
-    uint16_t m_modules;
+    static constexpr uint8_t kMaxModules = kMatrixFrameMaxColumns / 8;
+
+    int setup();
+    int writeAll( uint8_t reg, uint8_t value );
+    int transmit();
+    void logWriteResult( int ret );
+
+    const struct spi_dt_spec m_spi;
+    const uint8_t m_modules;
+    const uint8_t m_intensity;
+    int64_t m_nextSetupMs;
     bool m_writeFailing;
-    // One byte per module row in the Zephyr driver's layout: module m's row
-    // r is byte m * 8 + r, and bit c of that byte is the module's column c.
-    uint8_t m_rows[kMatrixFrameMaxColumns];
+    // One register write (address, value) per chip. The first pair sent
+    // ends up in the chip furthest from DIN.
+    uint8_t m_tx[kMaxModules * 2];
 };

@@ -24,115 +24,185 @@
 
 #include "max7219_matrix.h"
 
-#include <string.h>
-#include <zephyr/drivers/display.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER( max7219_matrix, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
-static constexpr uint16_t kModuleSize = 8; // each MAX7219 drives 8x8 LEDs
+// MAX7219 registers (datasheet table 2). Registers 1 to 8 hold the LEDs of
+// rows 0 to 7.
+constexpr uint8_t MAX7219_REG_ROW0 = 0x01;
+constexpr uint8_t MAX7219_REG_DECODE_MODE = 0x09;
+constexpr uint8_t MAX7219_REG_INTENSITY = 0x0A;
+constexpr uint8_t MAX7219_REG_SCAN_LIMIT = 0x0B;
+constexpr uint8_t MAX7219_REG_SHUTDOWN = 0x0C;
+constexpr uint8_t MAX7219_REG_DISPLAY_TEST = 0x0F;
 
-Max7219Matrix::Max7219Matrix( const struct device* display )
-        : m_display( display ),
-          m_modules( 0 ),
+constexpr uint8_t MAX7219_NO_DECODE = 0x00;     // each bit drives one LED
+constexpr uint8_t MAX7219_SCAN_ALL_ROWS = 0x07; // scan rows 0 to 7
+constexpr uint8_t MAX7219_NORMAL_OPERATION = 0x01;
+constexpr uint8_t MAX7219_DISPLAY_TEST_OFF = 0x00;
+constexpr uint8_t MAX7219_INTENSITY_MAX = 0x0F;
+
+constexpr uint16_t MAX7219_SIZE = 8; // each MAX7219 drives 8x8 LEDs
+
+// How often the setup registers are sent again; see the class comment.
+static constexpr int64_t kSetupRefreshMs = 2 * MSEC_PER_SEC;
+
+Max7219Matrix::Max7219Matrix( const struct spi_dt_spec& spi, uint8_t modules, uint8_t intensity )
+        : m_spi( spi ),
+          m_modules( modules ),
+          m_intensity( intensity ),
+          m_nextSetupMs( 0 ),
           m_writeFailing( false ),
-          m_rows{}
+          m_tx{}
 {
 }
 
 int Max7219Matrix::init()
 {
-    if( m_display == nullptr || !device_is_ready( m_display ) )
+    if( m_modules == 0 || m_modules > kMaxModules )
     {
-        LOG_ERR( "MAX7219 display not ready" );
+        LOG_ERR( "Unsupported number of MAX7219 modules: %u", m_modules );
+        return MAX7219_MATRIX_UNSUPPORTED_LAYOUT;
+    }
+    if( !spi_is_ready_dt( &m_spi ) )
+    {
+        LOG_ERR( "MAX7219 SPI bus not ready" );
         return MAX7219_MATRIX_NOT_READY;
     }
 
-    struct display_capabilities caps{};
-    display_get_capabilities( m_display, &caps );
-    const uint16_t modules = caps.y_resolution / kModuleSize;
-    if( caps.x_resolution != kModuleSize || ( caps.y_resolution % kModuleSize ) != 0 || modules == 0 ||
-        ( modules * kModuleSize ) > kMatrixFrameMaxColumns )
-    {
-        LOG_ERR( "Unsupported MAX7219 layout %ux%u", caps.x_resolution, caps.y_resolution );
-        return MAX7219_MATRIX_UNSUPPORTED_LAYOUT;
-    }
-    m_modules = modules;
-
     // Start from a dark display rather than whatever the LEDs last showed.
+    // show() sends the setup first.
     const matrix_frame_t blank{};
     int ret = show( blank );
     if( ret != MAX7219_MATRIX_OK )
     {
         return ret;
     }
-    LOG_DBG( "MAX7219 matrix ready, %u modules, %u columns", m_modules, width() );
+    LOG_INF( "MAX7219 matrix set up: %u modules, %u columns, intensity %u", m_modules, width(), m_intensity );
     return MAX7219_MATRIX_OK;
 }
 
 uint16_t Max7219Matrix::width() const
 {
-    return m_modules * kModuleSize;
+    return m_modules * MAX7219_SIZE;
 }
 
 int Max7219Matrix::show( const matrix_frame_t& frame )
 {
-    if( m_modules == 0 )
+    const int64_t now = k_uptime_get();
+    if( now >= m_nextSetupMs )
     {
-        return MAX7219_MATRIX_NOT_READY;
+        int ret = setup();
+        logWriteResult( ret );
+        if( ret != 0 )
+        {
+            return MAX7219_MATRIX_WRITE_FAILED;
+        }
+        m_nextSetupMs = now + kSetupRefreshMs;
     }
 
+#if defined( CONFIG_LED_MATRIX_ROTATE_180 )
     const uint16_t columns = width();
-    memset( m_rows, 0, sizeof( m_rows ) );
-    for( uint16_t x = 0; x < columns; x++ )
+#endif
+    for( uint16_t y = 0; y < MAX7219_SIZE; y++ )
     {
-#if defined( CONFIG_LED_MATRIX_ROTATE_180 )
-        // Mounted upside down: the strip's last column shows first, bottom row on top.
-        const uint8_t column = frame.columns[columns - 1U - x];
-#else
-        const uint8_t column = frame.columns[x];
-#endif
-        // On these modules the first chip in the chain, the one next to DIN,
-        // is the rightmost block, and bit 0 of a row is its leftmost LED.
-        const uint16_t module = m_modules - 1U - ( x / kModuleSize );
-        const uint8_t bit = static_cast<uint8_t>( 1U << ( x % kModuleSize ) );
-        for( uint16_t y = 0; y < kModuleSize; y++ )
+        // On these modules the chip next to DIN drives the rightmost block,
+        // so the first pair sent (furthest chip) is the leftmost block.
+        // Bit 0 of a row is the block's leftmost LED.
+        for( uint16_t block = 0; block < m_modules; block++ )
         {
-#if defined( CONFIG_LED_MATRIX_ROTATE_180 )
-            const bool lit = ( column & ( 1U << ( kModuleSize - 1U - y ) ) ) != 0U;
-#else
-            const bool lit = ( column & ( 1U << y ) ) != 0U;
-#endif
-            if( lit )
+            uint8_t row = 0;
+            for( uint16_t c = 0; c < MAX7219_SIZE; c++ )
             {
-                m_rows[( module * kModuleSize ) + y] |= bit;
+                const uint16_t x = ( block * MAX7219_SIZE ) + c;
+#if defined( CONFIG_LED_MATRIX_ROTATE_180 )
+                // Mounted upside down: the strip's last column shows first,
+                // bottom row on top.
+                const uint8_t column = frame.columns[columns - 1U - x];
+                const uint8_t mask = static_cast<uint8_t>( 1U << ( MAX7219_SIZE - 1U - y ) );
+#else
+                const uint8_t column = frame.columns[x];
+                const uint8_t mask = static_cast<uint8_t>( 1U << y );
+#endif
+                if( ( column & mask ) != 0U )
+                {
+                    row |= static_cast<uint8_t>( 1U << c );
+                }
             }
+            m_tx[block * 2U] = static_cast<uint8_t>( MAX7219_REG_ROW0 + y );
+            m_tx[( block * 2U ) + 1U] = row;
         }
-    }
 
-    // The whole chain goes out in one write: 8 pixels (one byte) per row,
-    // one row per module row.
-    struct display_buffer_descriptor desc{};
-    desc.buf_size = m_modules * kModuleSize;
-    desc.width = kModuleSize;
-    desc.height = m_modules * kModuleSize;
-    desc.pitch = kModuleSize;
-    int ret = display_write( m_display, 0, 0, &desc, m_rows );
-    // Frames come many times a second, so only log when writes start or
-    // stop failing.
-    if( ret != 0 )
-    {
-        if( !m_writeFailing )
+        int ret = transmit();
+        logWriteResult( ret );
+        if( ret != 0 )
         {
-            LOG_ERR( "MAX7219 write failed err: %d", ret );
-            m_writeFailing = true;
+            // Send the setup again with the next frame, in case the chips
+            // missed part of it.
+            m_nextSetupMs = 0;
+            return MAX7219_MATRIX_WRITE_FAILED;
         }
-        return MAX7219_MATRIX_WRITE_FAILED;
-    }
-    if( m_writeFailing )
-    {
-        LOG_INF( "MAX7219 writes are working again" );
-        m_writeFailing = false;
     }
     return MAX7219_MATRIX_OK;
+}
+
+int Max7219Matrix::setup()
+{
+    const uint8_t intensity = ( m_intensity > MAX7219_INTENSITY_MAX ) ? MAX7219_INTENSITY_MAX : m_intensity;
+    // Display test lights every LED and overrides everything else, so it
+    // goes off first; leaving shutdown comes last, once the rest is set.
+    int ret = writeAll( MAX7219_REG_DISPLAY_TEST, MAX7219_DISPLAY_TEST_OFF );
+    if( ret == 0 )
+    {
+        ret = writeAll( MAX7219_REG_DECODE_MODE, MAX7219_NO_DECODE );
+    }
+    if( ret == 0 )
+    {
+        ret = writeAll( MAX7219_REG_SCAN_LIMIT, MAX7219_SCAN_ALL_ROWS );
+    }
+    if( ret == 0 )
+    {
+        ret = writeAll( MAX7219_REG_INTENSITY, intensity );
+    }
+    if( ret == 0 )
+    {
+        ret = writeAll( MAX7219_REG_SHUTDOWN, MAX7219_NORMAL_OPERATION );
+    }
+    return ret;
+}
+
+int Max7219Matrix::writeAll( uint8_t reg, uint8_t value )
+{
+    for( uint16_t i = 0; i < m_modules; i++ )
+    {
+        m_tx[i * 2U] = reg;
+        m_tx[( i * 2U ) + 1U] = value;
+    }
+    return transmit();
+}
+
+int Max7219Matrix::transmit()
+{
+    // All chips latch their pair when CS goes high at the end.
+    const struct spi_buf buf = { .buf = m_tx, .len = static_cast<size_t>( m_modules ) * 2U };
+    const struct spi_buf_set bufs = { .buffers = &buf, .count = 1U };
+    return spi_write_dt( &m_spi, &bufs );
+}
+
+void Max7219Matrix::logWriteResult( int ret )
+{
+    // Frames come many times a second, so only log when writes start or
+    // stop failing.
+    if( ret != 0 && !m_writeFailing )
+    {
+        LOG_ERR( "MAX7219 SPI write failed err: %d", ret );
+        m_writeFailing = true;
+    }
+    else if( ret == 0 && m_writeFailing )
+    {
+        LOG_INF( "MAX7219 SPI writes are working again" );
+        m_writeFailing = false;
+    }
 }
