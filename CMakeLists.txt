@@ -16,6 +16,10 @@ target_sources(app PRIVATE app/main.cpp
 target_sources_ifdef(CONFIG_WIFI app PRIVATE connectivity/wifi_connection.cpp)
 target_sources_ifdef(CONFIG_MQTT_LIB app PRIVATE connectivity/mqtt_connection.cpp
                                                  telemetry/telemetry_publisher.cpp)
+target_sources_ifdef(CONFIG_LED_MATRIX app PRIVATE drivers/max7219/max7219_matrix.cpp
+                                                   display/matrix_font.cpp
+                                                   display/text_scroller.cpp
+                                                   display/env_display.cpp)
 
 # Embed the MQTT broker's CA certificate(s) so the firmware can check the
 # broker's TLS certificate.

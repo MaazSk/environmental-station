@@ -1,6 +1,6 @@
 # environmental-station
 
-A Zephyr RTOS environmental station application targeting the nRF7002DK and nRF9160DK boards. It reads temperature, humidity, pressure, and air quality (VOC/NOx) over I2C, logs the results periodically and, on the nRF7002DK, publishes them to an MQTT broker such as EMQX every minute.
+A Zephyr RTOS environmental station application targeting the nRF7002DK and nRF9160DK boards. It reads temperature, humidity, pressure, and air quality (VOC/NOx) over I2C, logs the results periodically, scrolls them across a MAX7219 LED matrix and, on the nRF7002DK, publishes them to an MQTT broker such as EMQX every minute.
 
 ## Hardware
 
@@ -9,6 +9,7 @@ A Zephyr RTOS environmental station application targeting the nRF7002DK and nRF9
   - SHT40 — temperature & humidity (I2C address `0x44`)
   - BMP280 — pressure & altitude-derived sea level pressure (I2C address `0x76`)
   - SGP41 — VOC & NOx gas index (I2C address `0x59`)
+- **Display:** MAX7219 4-in-1 8x8 LED matrix (32x8) over SPI, see [LED matrix](#led-matrix)
 
 Sensor wiring is defined per board in [boards/](boards/):
 - [nrf7002dk_nrf5340_cpuapp.overlay](boards/nrf7002dk_nrf5340_cpuapp.overlay) uses `i2c1`
@@ -17,12 +18,13 @@ Sensor wiring is defined per board in [boards/](boards/):
 ## Project layout
 
 - [app/](app/) — entry point and `WeatherStation` run loop
-- [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`, `sgp41`)
+- [drivers/](drivers/) — per-sensor I2C drivers (`sht40`, `bmp280`, `sgp41`) and `max7219`, which maps a strip of MAX7219 modules onto Zephyr's display driver
+- [display/](display/) — `TextScroller` (scrolls text on the LED matrix from its own thread), `EnvDisplay` (turns readings into that text) and the matrix font
 - [sensors/](sensors/) — `EnvSensor`, which aggregates all driver readings into one `env_data_t`
 - [connectivity/](connectivity/) — `WifiConnection` (station-mode WiFi) and `MqttConnection` (MQTT client) on the nRF7002DK
 - [telemetry/](telemetry/) — `TelemetryPublisher`, which turns readings into JSON on this device's MQTT topics
-- [interfaces/](interfaces/) — `IEnvSensor`, `IWifi` and `IMqttClient` abstractions
-- [models/](models/) — shared data structures (`env_data_t`, `wifi_status_t`)
+- [interfaces/](interfaces/) — `IEnvSensor`, `IWifi`, `IMqttClient` and `IMatrixDisplay` abstractions
+- [models/](models/) — shared data structures (`env_data_t`, `wifi_status_t`, `matrix_frame_t`)
 
 ## Configuration
 
@@ -31,6 +33,15 @@ Project-specific Kconfig options (see [Kconfig](Kconfig)):
 - `CONFIG_BMP280_ALTITUDE` — altitude in meters above sea level, used to compute sea level pressure (default `560`)
 - `CONFIG_WEATHER_STATION_LOG_LEVEL` — log level for the application (default `3`)
 - `CONFIG_CHECK_I2C_ADDRESS` — set to `1` to scan and log all I2C device addresses found on the bus
+
+LED matrix options:
+
+- `CONFIG_LED_MATRIX` — show readings on the MAX7219 LED matrix (default on when the board's overlay has the display)
+- `CONFIG_LED_MATRIX_SCROLL_STEP_MS` — milliseconds per one-column scroll step; lower is faster (default `35`)
+- `CONFIG_LED_MATRIX_HEADLINE_HOLD_MS` — how long the temperature is held still before each scroll (default `3000`)
+- `CONFIG_LED_MATRIX_ROTATE_180` — set if the display is mounted upside down (default off)
+
+Brightness is the `intensity` property (0 to 15, default `2`) of the `max7219` node in the board overlay.
 
 WiFi options (nRF7002DK only, see [boards/nrf7002dk_nrf5340_cpuapp.conf](boards/nrf7002dk_nrf5340_cpuapp.conf)):
 
@@ -47,6 +58,40 @@ MQTT options (nRF7002DK only):
 - `CONFIG_MQTT_DEVICE_ID` — device id in topics and the client id; empty uses the WiFi MAC address (default empty)
 - `CONFIG_MQTT_PUBLISH_INTERVAL_SEC` — seconds between published readings (default `60`)
 - `CONFIG_MQTT_RECONNECT_INTERVAL_SEC` — delay between reconnect attempts to the broker (default `10`)
+
+## LED matrix
+
+A MAX7219 4-in-1 module (four chained 8x8 modules, 32x8 LEDs) shows the readings. Each round holds the temperature still in the middle for 3 seconds, then scrolls a ticker from right to left, each reading behind a small picture:
+
+`[thermometer] 24.3°C   [droplet] 51% RH   [gauge] 1011 hPa   [leaf] AIR GOOD  VOC 100  NOx 1`
+
+The pressure is the sea level pressure. The air quality word comes from the SGP41's VOC index: up to 150 is GOOD, up to 250 FAIR, up to 400 POOR, above that BAD. For about the first minute after power up the gas index algorithm is still learning, and the display says AIR WARMING UP. A sensor that fails a read is left out of that round, and new readings are picked up between rounds, so text never jumps mid-scroll. ENVIRONMENTAL STATION scrolls until the first reading.
+
+It uses Zephyr's own `maxim,max7219` display driver. `Max7219Matrix` maps the strip's columns onto it, assuming the common 4-in-1 (FC-16 style) module, where the block next to DIN is the rightmost one. If the text comes out upside down, set `CONFIG_LED_MATRIX_ROTATE_180=y`.
+
+### Wiring
+
+The display is on the Arduino header's SPI pins (SPI3) on both boards. It only listens, so MISO (D12) is not used and stays free.
+
+| Display pin | Arduino pin | nRF7002DK | nRF9160DK |
+|---|---|---|---|
+| DIN | D11 | P1.13 | P0.11 |
+| CLK | D13 | P1.15 | P0.13 |
+| CS | D10 | P1.12 | P0.10 |
+| VCC | — | 5 V supply | 5 V supply |
+| GND | GND | GND | GND |
+
+None of these pins is used by the sensors (I2C on D14/D15), the nRF7002 WiFi chip (its QSPI bus and control pins, which include D8), the console UART, the LEDs or the buttons. On the nRF9160DK the board's own external flash shares the SPI3 bus behind a different chip select (P0.25); it is disabled and unused here.
+
+The MAX7219 runs at 5 V and needs about 3.5 V to read a high, while the nRF7002DK's pins run at 1.8 V, so DIN, CLK and CS go through a level shifter such as a TXS0108E:
+
+- **VA** to the board's VDD (1.8 V on the nRF7002DK; the nRF9160DK's VDD follows its IO voltage switch)
+- **VB** to the 5 V supply
+- **OE** to VA, so the shifter is always on
+- **A1 to A3** from D11, D13, D10 and **B1 to B3** to DIN, CLK, CS
+- **GND** of the 5 V supply, the shifter, the display and the board connected together
+
+Four modules at full brightness draw far more than the board's 5 V pin can give, so power the display from the separate 5 V supply.
 
 ## WiFi
 

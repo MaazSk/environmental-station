@@ -2,6 +2,7 @@
 
     aliases {
         env-i2c=&i2c1;
+        env-display=&led_matrix;
     };
 };
 
@@ -25,3 +26,37 @@
    };
  };
 
+// MAX7219 4-in-1 LED matrix (four chained 8x8 modules, 32x8) on the
+// Arduino header SPI: D13 (P1.15) = CLK, D11 (P1.13) = DIN,
+// D10 (P1.12) = CS. The display sends nothing back, so MISO stays
+// unassigned and D12 is left free.
+&pinctrl {
+    led_matrix_spi_default: led_matrix_spi_default {
+        group1 {
+            psels = <NRF_PSEL(SPIM_SCK, 1, 15)>,
+                    <NRF_PSEL(SPIM_MOSI, 1, 13)>;
+        };
+    };
+    led_matrix_spi_sleep: led_matrix_spi_sleep {
+        group1 {
+            psels = <NRF_PSEL(SPIM_SCK, 1, 15)>,
+                    <NRF_PSEL(SPIM_MOSI, 1, 13)>;
+            low-power-enable;
+        };
+    };
+};
+
+&arduino_spi {
+    status = "okay";
+    pinctrl-0 = <&led_matrix_spi_default>;
+    pinctrl-1 = <&led_matrix_spi_sleep>;
+    pinctrl-names = "default", "sleep";
+    led_matrix: max7219@0 {
+        compatible = "maxim,max7219";
+        reg = <0>;
+        spi-max-frequency = <1000000>;
+        num-cascading = <4>;
+        intensity = <2>;
+        scan-limit = <7>;
+    };
+};
