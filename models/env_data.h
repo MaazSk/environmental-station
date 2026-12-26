@@ -37,4 +37,10 @@ struct env_data_t
     float pressure = 0;
     float seaLevelPressure = 0;
     float pm2_5 = 0; // later
+
+    // Which readings came from a successful sensor read this time. A failed
+    // sensor leaves its fields holding stale or meaningless values.
+    bool temperatureHumidityValid = false; // SHT40
+    bool pressureValid = false;            // BMP280
+    bool gasValid = false;                 // SGP41
 };

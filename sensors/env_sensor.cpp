@@ -67,6 +67,7 @@ EnvSensorError EnvSensor::read( env_data_t& data )
 {
     EnvSensorError status = ENV_SENSOR_OK;
     int ret = sht40.read( data.temperature, data.humidity );
+    data.temperatureHumidityValid = ( ret == 0 );
     if( ret != 0 )
     {
         LOG_ERR( "Unable to get SHT4X values err: %d", ret );
@@ -74,6 +75,7 @@ EnvSensorError EnvSensor::read( env_data_t& data )
     }
 
     ret = m_bmp280.pressure( data.pressure );
+    data.pressureValid = ( ret == 0 );
     if( ret != 0 )
     {
         LOG_ERR( "Unable to get BMP280 values err: %d", ret );
@@ -81,7 +83,8 @@ EnvSensorError EnvSensor::read( env_data_t& data )
     }
     data.seaLevelPressure = m_bmp280.seaLevelPressure( data.pressure );
 
-    if( !m_sgp41.measure( data.voc, data.nox, data.temperature, data.humidity ) )
+    data.gasValid = m_sgp41.measure( data.voc, data.nox, data.temperature, data.humidity );
+    if( !data.gasValid )
     {
         LOG_ERR( "Unable to get VOC and Nox values" );
         status = ENV_SENSOR_SGP41_ERROR;

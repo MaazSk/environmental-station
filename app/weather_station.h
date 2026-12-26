@@ -31,6 +31,11 @@
 #include "../connectivity/wifi_connection.h"
 #endif
 
+#if defined( CONFIG_MQTT_LIB )
+#include "../connectivity/mqtt_connection.h"
+#include "../telemetry/telemetry_publisher.h"
+#endif
+
 class WeatherStation final
 {
   public:
@@ -44,11 +49,21 @@ class WeatherStation final
     void initWifi();
     void logWifiChange();
 #endif
+#if defined( CONFIG_MQTT_LIB )
+    void initMqtt();
+    void publishTelemetryIfDue( const env_data_t& data );
+#endif
 
     EnvSensor m_envSensor;
 #if defined( CONFIG_WIFI )
     WifiConnection m_wifiConnection;
     IWifi& m_wifi;
     bool m_wifiWasConnected;
+#endif
+#if defined( CONFIG_MQTT_LIB )
+    MqttConnection m_mqttConnection;
+    IMqttClient& m_mqtt;
+    TelemetryPublisher m_telemetry;
+    int64_t m_nextPublishMs;
 #endif
 };
