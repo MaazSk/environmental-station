@@ -169,7 +169,7 @@ void WeatherStation::publishTelemetryIfDue( const env_data_t& data )
     {
         // A reading sent just before the connection dropped may never have
         // reached the broker, so send a fresh one as soon as it's back.
-        m_nextPublishMs = 0;
+        m_nextPublishMs = kPublishFirstReadingAtOnceMs;
         return;
     }
     const int64_t now = k_uptime_get();
