@@ -67,6 +67,18 @@ static void formatFixed2( float value, char* out, size_t size )
               static_cast<unsigned int>( magnitude % 100U ) );
 }
 
+// Writes value as a decimal integer, or null when the sensor that
+// produced it failed this time.
+static void formatInt( bool valid, int32_t value, char* out, size_t size )
+{
+    if( !valid )
+    {
+        snprintk( out, size, "null" );
+        return;
+    }
+    snprintk( out, size, "%d", static_cast<int>( value ) );
+}
+
 TelemetryPublisher::TelemetryPublisher( IMqttClient& mqtt )
         : m_mqtt( mqtt ),
           m_deviceId{},
@@ -89,15 +101,28 @@ int TelemetryPublisher::initTopics()
 
 int TelemetryPublisher::publish( const env_data_t& data, int32_t rssiDbm )
 {
+    // A sensor that failed this time is sent as null rather than as a stale
+    // or made-up number, so one broken sensor doesn't hold back the others.
+    constexpr float kMissing = NAN;
     char temperature[16];
     char humidity[16];
     char pressure[16];
     char seaLevelPressure[16];
-    formatFixed2( data.temperature, temperature, sizeof( temperature ) );
-    formatFixed2( data.humidity, humidity, sizeof( humidity ) );
+    formatFixed2( data.temperatureHumidityValid ? data.temperature : kMissing, temperature, sizeof( temperature ) );
+    formatFixed2( data.temperatureHumidityValid ? data.humidity : kMissing, humidity, sizeof( humidity ) );
     // env_data_t holds pressures in pascals; 1 hPa = 100 Pa.
-    formatFixed2( data.pressure / 100.0f, pressure, sizeof( pressure ) );
-    formatFixed2( data.seaLevelPressure / 100.0f, seaLevelPressure, sizeof( seaLevelPressure ) );
+    formatFixed2( data.pressureValid ? data.pressure / 100.0f : kMissing, pressure, sizeof( pressure ) );
+    formatFixed2( data.pressureValid ? data.seaLevelPressure / 100.0f : kMissing, seaLevelPressure,
+                  sizeof( seaLevelPressure ) );
+
+    char vocIndex[16];
+    char noxIndex[16];
+    char vocRaw[16];
+    char noxRaw[16];
+    formatInt( data.gasValid, data.vocIndex, vocIndex, sizeof( vocIndex ) );
+    formatInt( data.gasValid, data.noxIndex, noxIndex, sizeof( noxIndex ) );
+    formatInt( data.gasValid, data.voc, vocRaw, sizeof( vocRaw ) );
+    formatInt( data.gasValid, data.nox, noxRaw, sizeof( noxRaw ) );
 
     const int length = snprintk( m_payload, sizeof( m_payload ),
                                  "{\"device_id\":\"%s\","
@@ -106,15 +131,14 @@ int TelemetryPublisher::publish( const env_data_t& data, int32_t rssiDbm )
                                  "\"humidity_pct\":%s,"
                                  "\"pressure_hpa\":%s,"
                                  "\"sea_level_pressure_hpa\":%s,"
-                                 "\"voc_index\":%d,"
-                                 "\"nox_index\":%d,"
-                                 "\"voc_raw\":%u,"
-                                 "\"nox_raw\":%u,"
+                                 "\"voc_index\":%s,"
+                                 "\"nox_index\":%s,"
+                                 "\"voc_raw\":%s,"
+                                 "\"nox_raw\":%s,"
                                  "\"rssi_dbm\":%d}",
                                  m_deviceId, static_cast<unsigned int>( k_uptime_get() / MSEC_PER_SEC ), temperature,
-                                 humidity, pressure, seaLevelPressure, static_cast<int>( data.vocIndex ),
-                                 static_cast<int>( data.noxIndex ), static_cast<unsigned int>( data.voc ),
-                                 static_cast<unsigned int>( data.nox ), static_cast<int>( rssiDbm ) );
+                                 humidity, pressure, seaLevelPressure, vocIndex, noxIndex, vocRaw, noxRaw,
+                                 static_cast<int>( rssiDbm ) );
     if( length < 0 || static_cast<size_t>( length ) >= sizeof( m_payload ) )
     {
         LOG_ERR( "Telemetry payload does not fit in %u bytes", static_cast<unsigned int>( sizeof( m_payload ) ) );
