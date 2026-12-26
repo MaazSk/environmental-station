@@ -35,6 +35,16 @@ LOG_MODULE_REGISTER( weather_station, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 const struct device* wsI2cDevice = DEVICE_DT_GET( DT_ALIAS( env_i2c ) );
 
+#if defined( CONFIG_LED_MATRIX )
+#define WS_DISPLAY_NODE DT_ALIAS( env_display )
+// The MAX7219 reads each command as an address byte then a value byte,
+// most significant bit first, on the rising clock edge (SPI mode 0).
+static const struct spi_dt_spec wsDisplaySpi =
+    SPI_DT_SPEC_GET( WS_DISPLAY_NODE, SPI_OP_MODE_MASTER | SPI_WORD_SET( 8 ) | SPI_TRANSFER_MSB );
+static constexpr uint8_t kDisplayModules = DT_PROP( WS_DISPLAY_NODE, num_cascading );
+static constexpr uint8_t kDisplayIntensity = DT_PROP( WS_DISPLAY_NODE, intensity );
+#endif
+
 #if defined( CONFIG_MQTT_LIB )
 // An uptime every reading is past, so the first reading goes out as soon
 // as MQTT connects; later ones follow CONFIG_MQTT_PUBLISH_INTERVAL_SEC.
@@ -57,6 +67,14 @@ WeatherStation::WeatherStation()
           m_telemetry( m_mqtt ),
           m_nextPublishMs( kPublishFirstReadingAtOnceMs )
 #endif
+#if defined( CONFIG_LED_MATRIX )
+          ,
+          m_max7219Matrix( wsDisplaySpi, kDisplayModules, kDisplayIntensity ),
+          m_ledMatrix( m_max7219Matrix ),
+          m_textScroller( m_ledMatrix ),
+          m_envDisplay( m_textScroller ),
+          m_ledMatrixReady( false )
+#endif
 {
 }
 
@@ -77,6 +95,13 @@ int WeatherStation::init()
     }
 #endif
     LOG_DBG( "Device is ready to use" );
+
+#if defined( CONFIG_LED_MATRIX )
+    // Started first, so the display greets the user while WiFi connects.
+    // A display problem is logged but never stops the readings.
+    initLedMatrix();
+#endif
+
     int ret = m_envSensor.init();
     if( ret != 0 )
     {
@@ -196,6 +221,27 @@ void WeatherStation::publishTelemetryIfDue( const env_data_t& data )
 }
 #endif
 
+#if defined( CONFIG_LED_MATRIX )
+void WeatherStation::initLedMatrix()
+{
+    int ret = m_ledMatrix.init();
+    if( ret != 0 )
+    {
+        LOG_ERR( "Unable to initialize LED matrix err: %d", ret );
+        return;
+    }
+    m_envDisplay.showWelcome();
+    ret = m_textScroller.start();
+    if( ret != 0 )
+    {
+        LOG_ERR( "Unable to start LED matrix scrolling err: %d", ret );
+        return;
+    }
+    m_ledMatrixReady = true;
+    LOG_INF( "LED matrix ready, %u columns", m_ledMatrix.width() );
+}
+#endif
+
 void WeatherStation::run()
 {
     env_data_t env_data{};
@@ -222,6 +268,15 @@ void WeatherStation::run()
         if( env_data.temperatureHumidityValid || env_data.pressureValid || env_data.gasValid )
         {
             publishTelemetryIfDue( env_data );
+        }
+#endif
+
+#if defined( CONFIG_LED_MATRIX )
+        // Shows whatever the working sensors read; the display thread
+        // picks it up at the start of its next round.
+        if( m_ledMatrixReady )
+        {
+            m_envDisplay.show( env_data );
         }
 #endif
 

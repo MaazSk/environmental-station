@@ -142,5 +142,54 @@ config MQTT_THREAD_STACK_SIZE
 endif # MQTT_LIB
 
 
+config LED_MATRIX
+    bool "Show readings on a MAX7219 LED matrix"
+    default y
+    depends on DT_HAS_MAXIM_MAX7219_ENABLED
+    select SPI
+    help
+      Scrolls the latest readings across a strip of MAX7219 8x8 LED
+      modules, such as the 4-in-1 32x8 module. On by default when the
+      board's devicetree has an env-display alias to a "maxim,max7219"
+      node (see boards/). The app drives the chips itself over SPI, so
+      leave Zephyr's own MAX7219 display driver (CONFIG_DISPLAY) off.
+
+if LED_MATRIX
+
+config LED_MATRIX_SCROLL_STEP_MS
+    int "Milliseconds per one-column scroll step"
+    default 35
+    range 10 1000
+    help
+      Lower is faster. 35 ms moves text about 28 columns, roughly five
+      characters, per second.
+
+config LED_MATRIX_HEADLINE_HOLD_MS
+    int "Milliseconds the temperature is held still before each scroll"
+    default 3000
+    range 0 60000
+
+config LED_MATRIX_LAMP_TEST_MS
+    int "Milliseconds every LED is lit at startup"
+    default 2000
+    range 0 10000
+    help
+      Lights the whole display at startup using the MAX7219's display
+      test mode, which works whatever the other settings are. If the LEDs
+      stay dark then, the signals or power aren't reaching the display.
+      Set to 0 to skip it.
+
+config LED_MATRIX_ROTATE_180
+    bool "Display is mounted upside down"
+    help
+      Turns the picture by 180 degrees, for a module mounted with its
+      input pins on the other side.
+
+config LED_MATRIX_THREAD_STACK_SIZE
+    int "Stack size of the LED matrix thread"
+    default 1536
+
+endif # LED_MATRIX
+
 endmenu
 source "Kconfig.zephyr"

@@ -36,6 +36,12 @@
 #include "../telemetry/telemetry_publisher.h"
 #endif
 
+#if defined( CONFIG_LED_MATRIX )
+#include "../display/env_display.h"
+#include "../display/text_scroller.h"
+#include "../drivers/max7219/max7219_matrix.h"
+#endif
+
 class WeatherStation final
 {
   public:
@@ -53,6 +59,9 @@ class WeatherStation final
     void initMqtt();
     void publishTelemetryIfDue( const env_data_t& data );
 #endif
+#if defined( CONFIG_LED_MATRIX )
+    void initLedMatrix();
+#endif
 
     EnvSensor m_envSensor;
 #if defined( CONFIG_WIFI )
@@ -65,5 +74,12 @@ class WeatherStation final
     IMqttClient& m_mqtt;
     TelemetryPublisher m_telemetry;
     int64_t m_nextPublishMs;
+#endif
+#if defined( CONFIG_LED_MATRIX )
+    Max7219Matrix m_max7219Matrix;
+    IMatrixDisplay& m_ledMatrix;
+    TextScroller m_textScroller;
+    EnvDisplay m_envDisplay;
+    bool m_ledMatrixReady;
 #endif
 };
