@@ -157,19 +157,34 @@ The connection is TLS 1.2. The station checks that the broker's certificate is s
 
 `certs/mqtt_ca.pem` holds DigiCert Global Root CA (EMQX Cloud Serverless) and DigiCert Global Root G2 (`broker.emqx.io`). For a self-hosted EMQX with its own certificate, put the CA that signed it in a PEM file and set `CONFIG_MQTT_BROKER_CA_CERT_FILE` to its path. The board has no clock, so certificate expiry dates aren't checked.
 
-## WiFi firmware
+## Setting up the workspace
 
-The nRF70 radio firmware is downloaded separately, once per workspace:
+This repo is the west manifest for a whole Zephyr workspace: [west.yml](west.yml) pins the Zephyr version and expects the repo to sit in a folder named `weather-station` inside the workspace. A plain `git clone` names the folder `environmental-station`, so give the folder name when you clone.
+
+You need Python 3, CMake, Ninja, dtc and Git, as in Zephyr's [Getting Started Guide](https://docs.zephyrproject.org/latest/develop/getting_started/index.html), and SEGGER J-Link and nRF Util to flash the boards.
 
 ```sh
-west blobs fetch nrf_wifi
+mkdir envstation-workspace && cd envstation-workspace
+python3 -m venv .venv && source .venv/bin/activate
+pip install west
+
+git clone https://github.com/MaazSk/environmental-station.git weather-station
+west init -l weather-station      # use this repo's west.yml as the manifest
+west update                       # download the pinned Zephyr and its modules
+west zephyr-export
+pip install -r zephyr/scripts/requirements.txt
+west sdk install                  # Zephyr SDK (toolchains), if you don't have it yet
+west blobs fetch nrf_wifi         # nRF70 WiFi firmware, needed for the nRF7002DK
 ```
+
+The workspace then holds `weather-station/` (this repo) beside `zephyr/` and `modules/`. The CI build in [.github/workflows/build.yml](.github/workflows/build.yml) sets up the same layout.
 
 ## Building and flashing
 
-From a Zephyr workspace with this repo as the application directory:
+Run these from the `weather-station` folder. For the nRF7002DK:
 
 ```sh
+cd weather-station
 west build -b nrf7002dk/nrf5340/cpuapp . -- -DEXTRA_CONF_FILE="wifi_credentials.conf;mqtt_credentials.conf"
 west flash
 ```
@@ -179,11 +194,21 @@ Without `EXTRA_CONF_FILE` the firmware still builds and reads sensors, and logs 
 For the nRF9160DK:
 
 ```sh
-west build -b nrf9160dk/nrf9160/ns .
+west build -p always -b nrf9160dk/nrf9160/ns .
 west flash
 ```
 
-Monitor output over the board's serial console (e.g. `west espressif monitor` or a terminal at the board's default baud rate) to see logged readings.
+`-p always` starts the build folder fresh, which you need when switching boards. Set the nRF9160DK's PROG/DEBUG switch to nRF91 before flashing.
+
+Prebuilt firmware for both boards is attached to each [release](https://github.com/MaazSk/environmental-station/releases) as a zip with the `.hex`, `.bin` and `.elf` files. Flash the `.hex` with `nrfutil device program --firmware <file>.hex --options chip_erase_mode=ERASE_ALL`.
+
+## Serial console
+
+The readings are logged on the board's USB serial port (J-Link virtual COM port) at **115200 baud**, 8N1. Both boards show more than one port: the console is the first, lowest-numbered one (`/dev/ttyACM0` on Linux, the lowest COM number on Windows). Open it with the Serial Terminal app in nRF Connect for Desktop, or any terminal:
+
+```sh
+screen /dev/ttyACM0 115200
+```
 
 ## License
 
