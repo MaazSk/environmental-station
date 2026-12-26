@@ -24,8 +24,22 @@ jobs:
     container: ghcr.io/zephyrproject-rtos/ci:v0.28.8
     env:
       CMAKE_PREFIX_PATH: /opt/toolchains
+    # Short commit SHA that goes into every zip and artifact name, so each
+    # file shows which commit built it. The release job reads it from here.
+    outputs:
+      short_sha: ${{ steps.sha.outputs.short_sha }}
 
     steps:
+      # On a pull request, github.sha is a temporary merge commit, so use
+      # the PR's own head commit there; elsewhere it's the pushed commit.
+      - name: Short commit SHA
+        id: sha
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "sha=${COMMIT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${COMMIT_SHA::7}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout weather-station
         uses: actions/checkout@v4
         with:
@@ -79,6 +93,7 @@ jobs:
             "nrf9160dk/nrf9160/ns"
           )
           failed=()
+          short_sha="${{ steps.sha.outputs.short_sha }}"
           mkdir -p dist
 
           for board in "${boards[@]}"; do
@@ -97,7 +112,8 @@ jobs:
             # up together with a short README.
             hex_file=$(awk '/^  hex_file:/ {print $2}' "$build_dir/zephyr/runners.yaml")
             bin_file=$(awk '/^  bin_file:/ {print $2}' "$build_dir/zephyr/runners.yaml")
-            stage="stage/weather-station-${slug}"
+            name="weather-station-${slug}-${short_sha}"
+            stage="stage/${name}"
             mkdir -p "$stage"
 
             cp "$build_dir/zephyr/${hex_file}" "$stage/"
@@ -108,7 +124,7 @@ jobs:
               "Weather Station firmware" \
               "Board:  ${board}" \
               "Zephyr: $(git -C zephyr describe --tags --always)" \
-              "Built:  ${{ github.sha }}" \
+              "Built:  ${{ steps.sha.outputs.sha }}" \
               "" \
               "To flash with west (from a configured west workspace):" \
               "  west flash --hex-file ${hex_file}" \
@@ -117,7 +133,7 @@ jobs:
               "  nrfjprog --program ${hex_file} --chiperase --verify -r" \
               > "$stage/README.txt"
 
-            (cd stage && zip -r "../dist/weather-station-${slug}.zip" "weather-station-${slug}")
+            (cd stage && zip -r "../dist/${name}.zip" "${name}")
             echo "::endgroup::"
           done
 
@@ -130,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: weather-station-firmware
+          name: weather-station-firmware-${{ steps.sha.outputs.short_sha }}
           path: dist/*.zip
           if-no-files-found: warn
           retention-days: 14
@@ -148,7 +164,7 @@ jobs:
       - name: Download firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          name: weather-station-firmware
+          name: weather-station-firmware-${{ needs.build.outputs.short_sha }}
           path: dist
 
       - name: Create GitHub Release
