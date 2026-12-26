@@ -55,7 +55,9 @@ class TelemetryPublisher final
   public:
     explicit TelemetryPublisher( IMqttClient& mqtt );
 
-    int init();
+    // Reads the device id and builds the client id and topics from it.
+    // Call once, before init() of the IMqttClient that uses them.
+    int initTopics();
     int publish( const env_data_t& data, int32_t rssiDbm );
 
     const char* deviceId() const;

@@ -35,6 +35,13 @@ LOG_MODULE_REGISTER( weather_station, CONFIG_WEATHER_STATION_LOG_LEVEL );
 
 const struct device* wsI2cDevice = DEVICE_DT_GET( DT_ALIAS( env_i2c ) );
 
+#if defined( CONFIG_MQTT_LIB )
+// An uptime every reading is past, so the first reading goes out as soon
+// as MQTT connects; later ones follow CONFIG_MQTT_PUBLISH_INTERVAL_SEC.
+static constexpr int64_t kPublishFirstReadingAtOnceMs = 0;
+static constexpr int64_t kPublishIntervalMs = static_cast<int64_t>( CONFIG_MQTT_PUBLISH_INTERVAL_SEC ) * MSEC_PER_SEC;
+#endif
+
 WeatherStation::WeatherStation()
         : m_envSensor( wsI2cDevice )
 #if defined( CONFIG_WIFI )
@@ -48,7 +55,7 @@ WeatherStation::WeatherStation()
           m_mqttConnection(),
           m_mqtt( m_mqttConnection ),
           m_telemetry( m_mqtt ),
-          m_nextPublishMs( 0 )
+          m_nextPublishMs( kPublishFirstReadingAtOnceMs )
 #endif
 {
 }
@@ -132,7 +139,7 @@ void WeatherStation::logWifiChange()
 #if defined( CONFIG_MQTT_LIB )
 void WeatherStation::initMqtt()
 {
-    int ret = m_telemetry.init();
+    int ret = m_telemetry.initTopics();
     if( ret != 0 )
     {
         LOG_ERR( "Unable to set up MQTT topics err: %d", ret );
@@ -185,7 +192,7 @@ void WeatherStation::publishTelemetryIfDue( const env_data_t& data )
     {
         LOG_WRN( "Unable to publish telemetry err: %d", ret );
     }
-    m_nextPublishMs = now + static_cast<int64_t>( CONFIG_MQTT_PUBLISH_INTERVAL_SEC ) * MSEC_PER_SEC;
+    m_nextPublishMs = now + kPublishIntervalMs;
 }
 #endif
 

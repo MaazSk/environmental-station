@@ -89,7 +89,7 @@ TelemetryPublisher::TelemetryPublisher( IMqttClient& mqtt )
 {
 }
 
-int TelemetryPublisher::init()
+int TelemetryPublisher::initTopics()
 {
     int ret = readDeviceId();
     if( ret != TELEMETRY_PUBLISHER_OK )
